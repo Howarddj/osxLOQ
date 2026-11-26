@@ -1,3 +1,6 @@
 work/
 payload/
 *.zip
+opencore-kit/wifi/cache/
+opencore-kit/wifi/kexts/
+opencore-kit/acpi/out/

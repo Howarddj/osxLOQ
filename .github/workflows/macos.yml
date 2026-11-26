@@ -58,6 +58,18 @@ jobs:
         if: always()
         run: sudo -E ci/test-prime-select.sh . 2>&1 | tee prime-select.log
 
+      - name: Realtek Wi-Fi kexts against Tahoe (AirPort_RTW89 0.7.1, informational)
+        if: always()
+        continue-on-error: true
+        run: |
+          bash opencore-kit/wifi/fetch-realtek-wifi.sh
+          K=opencore-kit/wifi/kexts
+          for k in AirPort_RTW89.kext AirPort_RTW89.kext/Contents/PlugIns/AirPortRTW89Front.kext OwlyAirLinkBridge.kext IO80211FamilyLegacy.kext IOSkywalkFamily.kext; do
+            echo "== $k"; lipo -archs "$K/$k/Contents/MacOS/$(basename "$k" .kext)"
+            kmutil libraries -p "$K/$k" --undef-symbols --arch x86_64 -r "$K" -r /System/Library/Extensions 2>&1 | grep -v ' in /' | head -15
+            echo "   imports resolved: $(kmutil libraries -p "$K/$k" --undef-symbols --arch x86_64 -r "$K" -r /System/Library/Extensions 2>/dev/null | grep -c ' in /')"
+          done
+
       - name: Pack payload (tar keeps file modes; artifact zips do not)
         if: always()
         run: |
@@ -78,6 +90,29 @@ jobs:
             *.log
           retention-days: 14
           if-no-files-found: warn
+
+  opencore-kit:
+    # the kit runs on Arch Linux: test it on Linux (cheaper minutes than the Macs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache downloads (OpenCore release, AirPort_RTW89, Wi-Fi stack)
+        uses: actions/cache@v4
+        with:
+          path: .dl
+          key: kit-downloads-${{ hashFiles('opencore-kit/wifi/fetch-realtek-wifi.sh', 'ci/test-realtek-wifi.sh') }}
+      - name: Realtek Wi-Fi option (RTL8852BE) on a scratch EFI + ocvalidate
+        run: sudo -E env RTW_CACHE="$PWD/.dl" OC_CACHE="$PWD/.dl" ci/test-realtek-wifi.sh . 2>&1 | tee realtek-wifi.log
+      - name: Fix cache ownership
+        if: always()
+        run: sudo chown -R "$(id -u)" .dl 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: opencore-kit-logs-${{ github.sha }}
+          path: realtek-wifi.log
+          retention-days: 14
 
   intel:
     needs: build

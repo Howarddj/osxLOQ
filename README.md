@@ -98,6 +98,9 @@ a recent macOS 26 SDK: the 26.5 SDK (Xcode 26.6) builds it, the 26.2 SDK (Xcode 
 - `ci/test-prime-select.sh`: every mode against a scratch config.plist with Apple's PlistBuddy/plutil under `/bin/bash` 3.2,
   query reading each mode back, the per-app list, `NVMTL_CARD` through NullMoth's parser, a real `launchctl` round trip, `prime-run`
 - `tools/collision_sweep.sh` on the patched sources and the built PhxAccel
+- `ci/test-realtek-wifi.sh` (Ubuntu): the OpenCore kit in `opencore-kit/` with its Realtek RTL8852BE Wi-Fi option
+  (AirPort_RTW89 0.7.1) on a scratch EFI built from OpenCore 1.0.8's Sample.plist: pinned downloads, the Kernel -> Add order
+  and Block entry the driver needs, OpenCore's `ocvalidate`, a second run changing nothing, `--realtek-wifi no`, an Intel card
 
 The payload each Mac built is attached to the run as an artifact (`osxLOQ-payload-<commit>`, a tarball that keeps file modes), so it can be installed without building.
 None of this loads a kext or touches a GPU: the hosted Macs have neither a Radeon nor an NVIDIA card.
