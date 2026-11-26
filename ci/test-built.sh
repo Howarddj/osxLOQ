@@ -11,10 +11,11 @@ set -uo pipefail
 R=$(cd "${1:-.}" && pwd); W="$R/work"; P="$R/payload"
 FAILS=0; N=0
 ok()  { N=$((N+1)); printf 'ok    %s\n' "$1"; }
-bad() { N=$((N+1)); FAILS=$((FAILS+1)); printf 'FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/      /'; }
+bad() { N=$((N+1)); FAILS=$((FAILS+1)); printf 'FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/      /'; return 0; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 echo "== $(sw_vers -productName) $(sw_vers -productVersion) ($(sw_vers -buildVersion)) on $(uname -m); $(xcrun clang --version | head -1)"
 
+[ -d "$P" ] || { echo "FAIL  no payload: build-combined.sh did not finish"; exit 1; }
 # ---------------------------------------------------------------- plugin
 PL="$P/combined/NVMTLDriver"
 [ "$(lipo -archs "$PL" 2>/dev/null)" = x86_64 ] && ok "plugin is x86_64" || bad "plugin is x86_64" "$(lipo -archs "$PL" 2>&1)"
@@ -71,7 +72,8 @@ codesign --verify "$B" 2>/dev/null && ok "PhxBringup signature verifies after th
 
 # ---------------------------------------------------------------- payload + installer
 (cd "$P" && shasum -a 256 -c MANIFEST.sha256 --quiet) && ok "MANIFEST.sha256 verifies" || bad "MANIFEST.sha256 verifies"
-for f in "$P"/install-combined.sh "$P"/uninstall-combined.sh "$P"/nullarc/gpu/*.sh; do /bin/bash -n "$f" || bad "bash 3.2 parses $(basename "$f")"; done; ok "bash 3.2 parses the installer and nullarc's scripts"
+pe=""; for f in "$P"/install-combined.sh "$P"/uninstall-combined.sh "$P"/nullarc/gpu/*.sh; do /bin/bash -n "$f" 2>/dev/null || pe="$pe $(basename "$f")"; done
+[ -z "$pe" ] && ok "bash 3.2 parses the installer and nullarc's scripts" || bad "bash 3.2 cannot parse:$pe"
 o=$(sudo "$P/install-combined.sh" --check 2>&1); rc=$?
 printf '%s\n' "$o" | sed 's/^/      | /'
 [ $rc = 1 ] && grep -q "fix the items marked" <<<"$o" && ok "install --check refuses this runner (no 780M/4060) with exit 1" || bad "install --check verdict (exit $rc)"

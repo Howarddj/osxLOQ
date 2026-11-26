@@ -30,6 +30,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Xcode 26 (the plugin needs the macOS 26 SDK)
+        run: |
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$x" ]; then sudo xcode-select -s "$x"; else echo "::warning::no Xcode 26 on this image"; ls -d /Applications/Xcode*.app; fi
+
       - name: Runner
         run: |
           sw_vers; uname -m; xcodebuild -version; xcrun --show-sdk-version; /bin/bash --version | head -1

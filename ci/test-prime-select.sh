@@ -8,13 +8,13 @@ R=$(cd "${1:-.}" && pwd)
 PS="$R/prime-select/prime-select"; PR="$R/prime-select/prime-run"
 PB=/usr/libexec/PlistBuddy
 GUID=7C436110-AB2A-4BBB-A880-FE41995C9F82
-T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+T=$(mktemp -d /tmp/prime-select-test.XXXXXX); chmod 755 "$T"; trap 'rm -rf "$T"' EXIT
 export PRIME_GPU_DIR="$T/gpu" PRIME_GPUBUNDLES="$T/GPUBundles" PRIME_CONFDIR="$T/conf"
 mkdir -p "$T/EFI/OC" "$T/bin" "$PRIME_GPUBUNDLES/nvmtl"
 CFG="$T/EFI/OC/config.plist"
 FAILS=0; N=0
 ok()   { N=$((N+1)); printf 'ok    %s\n' "$1"; }
-bad()  { N=$((N+1)); FAILS=$((FAILS+1)); printf 'FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '      %s\n' "$2"; }
+bad()  { N=$((N+1)); FAILS=$((FAILS+1)); printf 'FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '      %s\n' "$2"; return 0; }
 check(){ local d="$1"; shift; if "$@"; then ok "$d"; else bad "$d"; fi; }
 args() { "$PB" -c "Print :NVRAM:Add:$GUID:boot-args" "$CFG"; }
 has()  { case " $(args) " in *" $1 "*) return 0 ;; esac; return 1; }
@@ -123,7 +123,7 @@ q=$("$PS" --efi "$T/EFI" query 2>&1)
 grep -q "card 0: NMXAccel" <<<"$q" && grep -q "card 1: NVAccel" <<<"$q" && ok "query orders cards by registry id" || bad "query orders cards" "$q"
 o=$("$PS" --dry-run apply-apps 2>&1)
 want='Blender Helper=0,Game=0,Blender=1,*=0'
-grep -q "NVMTL_CARD $want" <<<"$o" && ok "apply-apps builds $want" || bad "apply-apps builds the spec" "$o"
+grep -qF "NVMTL_CARD $want" <<<"$o" && ok "apply-apps builds $want" || bad "apply-apps builds the spec" "$o"
 
 # the same string through NullMoth's own parser (the patched header from build-combined.sh)
 H="$R/work/nullmoth/plugin"

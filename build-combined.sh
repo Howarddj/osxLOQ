@@ -44,6 +44,10 @@ fi
 if [ $STAGE_ONLY = 0 ]; then
     [ "$(uname)" = Darwin ] || die "run this on the Mac (it compiles a kext and a Metal plugin)"
     xcrun --find clang >/dev/null 2>&1 || die "Xcode Command Line Tools are missing: xcode-select --install"
+    # NullMoth 3.1's plugin implements macOS 26 Metal API (MTL4*, sparse tiers): it compiles only against the 26 SDK
+    # (it still runs on 15: minos 15.0). An older SDK fails with ~100 "expected a type" errors.
+    sdk=$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || echo 0)
+    [ "${sdk%%.*}" -ge 26 ] 2>/dev/null || die "macOS SDK $sdk: the plugin needs the macOS 26 SDK (Xcode 26 or its Command Line Tools; xcode-select -s)"
 fi
 mkdir -p "$WORK"
 
@@ -88,11 +92,13 @@ if [ $STAGE_ONLY = 0 ]; then
     say "== 3. PhxAccel.kext (patched nullarc source)"
     (cd "$WORK/nullarc/src/phxaccel" && ./build.sh "$WORK/MacKernelSDK" >/dev/null)
     ACCEL="$WORK/nullarc/src/phxaccel/build/PhxAccel.kext"
-    strings -a "$ACCEL/Contents/MacOS/PhxAccel" | grep -qx -- -phxoff || die "built PhxAccel lacks -phxoff"
-    strings -a "$ACCEL/Contents/MacOS/PhxAccel" | grep -qx -- -nvoff && die "built PhxAccel still answers -nvoff"
-    nm "$ACCEL/Contents/MacOS/PhxAccel" | grep -q '_sysctl__debug_nmxaccelfb$' || die "built PhxAccel has no debug.nmxaccelfb"
+    # dumped to files, not piped into grep -q: grep stops reading early and under pipefail the writer's SIGPIPE fails the check
+    strings -a "$ACCEL/Contents/MacOS/PhxAccel" > "$WORK/accel.strings"; nm "$ACCEL/Contents/MacOS/PhxAccel" > "$WORK/accel.nm"
+    grep -qx -- -phxoff "$WORK/accel.strings" || die "built PhxAccel lacks -phxoff"
+    grep -qx -- -nvoff "$WORK/accel.strings" && die "built PhxAccel still answers -nvoff"
+    grep -q '_sysctl__debug_nmxaccelfb$' "$WORK/accel.nm" || die "built PhxAccel has no debug.nmxaccelfb"
     # the binary, not the source: the source keeps NullMoth's NVIDIA-only #else branches, which this build never compiles
-    nm "$ACCEL/Contents/MacOS/PhxAccel" | grep -qE '_sysctl__debug_nvaccel' && die "built PhxAccel still registers debug.nvaccel* sysctls"
+    grep -qE '_sysctl__debug_nvaccel' "$WORK/accel.nm" && die "built PhxAccel still registers debug.nvaccel* sysctls"
     say "  ✓ built; every sysctl is debug.nmxaccel*, -phxoff present, -nvoff absent"
 
     say "== 4. NVMTLDriver (NullMoth $NM_TAG plugin + combined rules)"
@@ -111,8 +117,9 @@ if [ $STAGE_ONLY = 0 ]; then
     minos=$(vtool -show-build "$PLUG" 2>/dev/null | awk '/minos/{print $2; exit}')
     [ "$minos" = 15.0 ] || die "plugin minos is ${minos:-unknown}, not 15.0"
     codesign -f -s - "$PLUG" 2>/dev/null || true
-    strings -a "$PLUG" | grep -q "panel on the AMD/Intel GPU, NVIDIA headless" || die "plugin lacks the combined primary rule"
-    strings -a "$PLUG" | grep -q "debug.nmxaccelfb" || die "plugin lacks the per-GPU arm switch"
+    strings -a "$PLUG" > "$WORK/plugin.strings"
+    grep -q "panel on the AMD/Intel GPU, NVIDIA headless" "$WORK/plugin.strings" || die "plugin lacks the combined primary rule"
+    grep -q "debug.nmxaccelfb" "$WORK/plugin.strings" || die "plugin lacks the per-GPU arm switch"
     say "  ✓ built"
 else
     ACCEL=$PREBUILT_ACCEL; PLUG=$PREBUILT_PLUGIN; say "== 3./4. skipped (--stage-only)"
