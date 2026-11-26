@@ -87,8 +87,9 @@ It stops if a patch doesn't apply, a test fails, or a built binary is missing a 
 
 ## Continuous integration (GitHub's Macs)
 
-`.github/workflows/macos.yml` runs on every push on two hosted Macs: **macos-26** (Tahoe, Apple silicon) and
-**macos-15-intel** (a native x86_64 Mac, the plugin's minimum OS). Each run builds everything with Apple's toolchain and then:
+`.github/workflows/macos.yml` runs on every push. **macos-26** (Tahoe, Apple silicon) builds everything with Apple's
+toolchain; **macos-15-intel** (a native x86_64 Mac at the plugin's minimum OS) re-runs the checks on that build. The plugin needs
+a recent macOS 26 SDK: Xcode 26.6 builds it, Xcode 26.3 (SDK 26.2) does not, so build on Tahoe with the newest Xcode 26. The checks:
 
 - `ci/test-built.sh`: plugin is x86_64, minos 15.0, 0 warnings (NullMoth's ceiling), and `dlopen(RTLD_NOW)` succeeds on that
   macOS (under Rosetta on Apple silicon); PhxAccel's libraries and imports resolve against the runner's kernel (`kmutil`);
@@ -98,7 +99,7 @@ It stops if a patch doesn't apply, a test fails, or a built binary is missing a 
   query reading each mode back, the per-app list, `NVMTL_CARD` through NullMoth's parser, a real `launchctl` round trip, `prime-run`
 - `tools/collision_sweep.sh` on the patched sources and the built PhxAccel
 
-The payload each Mac built is attached to the run as an artifact (`payload-macos-26`), so it can be installed without building.
+The payload each Mac built is attached to the run as an artifact (`osxLOQ-payload-<commit>`, a tarball that keeps file modes), so it can be installed without building.
 None of this loads a kext or touches a GPU: the hosted Macs have neither a Radeon nor an NVIDIA card.
 
 ## Not verified: needs the laptop

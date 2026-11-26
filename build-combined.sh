@@ -46,7 +46,7 @@ if [ $STAGE_ONLY = 0 ]; then
     xcrun --find clang >/dev/null 2>&1 || die "Xcode Command Line Tools are missing: xcode-select --install"
     # NullMoth 3.1's plugin implements macOS 26 Metal API (MTL4*, sparse tiers): it compiles only against the 26 SDK
     # (it still runs on 15: minos 15.0). An older SDK fails with ~100 "expected a type" errors.
-    sdk=$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || echo 0)
+    sdk=$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || echo 0); say "macOS SDK $sdk ($(xcode-select -p))"
     [ "${sdk%%.*}" -ge 26 ] 2>/dev/null || die "macOS SDK $sdk: the plugin needs the macOS 26 SDK (Xcode 26 or its Command Line Tools; xcode-select -s)"
 fi
 mkdir -p "$WORK"
@@ -110,7 +110,13 @@ if [ $STAGE_ONLY = 0 ]; then
         NVMTLDevice.m nvmtl_dlss.c dlss/elfhost.c dlss/lnxlibc.c \
         -framework Foundation -framework Metal -framework IOSurface -framework IOKit -framework CoreFoundation \
         -framework MetalFX -liconv) 2> "$WORK/plugin.err" \
-        || { grep -A2 ': error:' "$WORK/plugin.err" | head -30; die "plugin compile failed (full log: $WORK/plugin.err)"; }
+        || { grep -A2 ': error:' "$WORK/plugin.err" | head -12
+             say "  error kinds:"; grep -o 'error: .*' "$WORK/plugin.err" | sed -E "s/'[^']*'/'…'/g" | sort | uniq -c | sort -rn | head -15
+             if grep -q "expected a type\|must have its declaration in interface" "$WORK/plugin.err"; then
+                 say "  The macOS $sdk SDK lacks Metal API that NullMoth's plugin implements. CI: the 26.2 SDK (Xcode 26.3) fails,"
+                 say "  the SDK of Xcode 26.6 builds it. Install the newest Xcode 26 and select it: sudo xcode-select -s /Applications/Xcode.app"
+             fi
+             die "plugin compile failed (full log: $WORK/plugin.err)"; }
     # the same gates as NullMoth's release: no more warnings than its ceiling (0), and loadable on macOS 15 as well as 26
     bash "$WORK/nullmoth/build/warn_ceiling.sh" plugin "$(grep -c ': warning:' "$WORK/plugin.err" || true)" "$WORK/plugin.err" \
         || die "plugin compile warnings above NullMoth's ceiling"

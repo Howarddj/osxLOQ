@@ -21,7 +21,7 @@ PL="$P/combined/NVMTLDriver"
 [ "$(lipo -archs "$PL" 2>/dev/null)" = x86_64 ] && ok "plugin is x86_64" || bad "plugin is x86_64" "$(lipo -archs "$PL" 2>&1)"
 m=$(vtool -show-build "$PL" | awk '/minos/{print $2; exit}'); [ "$m" = 15.0 ] && ok "plugin minos 15.0" || bad "plugin minos 15.0" "$m"
 codesign --verify "$PL" 2>/dev/null && ok "plugin ad-hoc signature verifies" || bad "plugin signature" "$(codesign --verify "$PL" 2>&1)"
-w=$(grep -c ': warning:' "$W/plugin.err" 2>/dev/null || true); [ "${w:-0}" = 0 ] && ok "plugin built with 0 warnings" || bad "plugin warnings: $w" "$(grep ': warning:' "$W/plugin.err" | head)"
+w=$(grep -c ': warning:' "$W/plugin.err" 2>/dev/null || true); [ -f "$W/plugin.err" ] && [ "${w:-0}" = 0 ] && ok "plugin built with 0 warnings" || bad "plugin warnings: $w" "$(grep ': warning:' "$W/plugin.err" | head)"
 
 X86=""
 if [ "$(uname -m)" = x86_64 ]; then X86=" "
@@ -56,10 +56,12 @@ miss=""; for b in $libs; do
         || [ -n "$(find /System/Library/Extensions -maxdepth 4 -name Info.plist -exec grep -l "<string>$b</string>" {} + 2>/dev/null | head -1)" ] \
         || miss="$miss $b"
 done
-[ -z "$miss" ] && ok "PhxAccel's OSBundleLibraries exist on this macOS ($(echo $libs | wc -w | tr -d ' ') entries)" || bad "PhxAccel libraries missing here:$miss"
+if [ -z "$miss" ]; then ok "PhxAccel's OSBundleLibraries exist on this macOS ($(echo $libs | wc -w | tr -d ' ') entries)"
+elif [ "$(uname -m)" = arm64 ]; then echo "skip  not shipped on Apple silicon (Intel-Mac-only Apple kexts):$miss"
+else bad "PhxAccel libraries missing on this x86_64 macOS:$miss"; fi
 # kmutil resolves the kext's imports against this macOS's kernel and kexts (x86_64 slices exist on Apple silicon too)
 kmutil libraries -p "$K" --undef-symbols --arch x86_64 > "$T/kmu" 2>&1; krc=$?
-echo "      kmutil libraries (exit $krc):"; sed 's/^/      | /' "$T/kmu" | head -40
+echo "      kmutil libraries (exit $krc, $(grep -c ' in /' "$T/kmu") imports resolved):"; head -6 "$T/kmu" > "$T/kmu.head"; sed 's/^/      | /' "$T/kmu.head"
 if [ $krc != 0 ]; then echo "skip  kmutil libraries could not run here (exit $krc)"
 elif grep -qi "undefined\|not found\|unresolved" "$T/kmu"; then bad "kmutil: PhxAccel has unresolved symbols on this macOS"
 else ok "kmutil: every PhxAccel import resolves on this macOS"; fi

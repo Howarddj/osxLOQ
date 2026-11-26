@@ -3,8 +3,9 @@ name: macOS build + tests
 # Builds the combined nullarc + NullMoth package on GitHub's Macs and tests everything that does not need the laptop's
 # GPUs: patches, NullMoth's host tests, PhxAccel.kext and the Metal plugin with Apple's toolchain, dlopen of the plugin,
 # kext imports against the runner's kernel, prime-select / prime-run under /bin/bash 3.2, install-combined.sh --check.
-#   macos-26        Tahoe, the laptop's OS (Apple silicon: x86_64 code runs under Rosetta, kexts are only inspected)
-#   macos-15-intel  a native x86_64 Mac (Sequoia), the plugin's minimum OS
+#   build      macos-26 (Tahoe, the laptop's OS; Apple silicon, so x86_64 code runs under Rosetta and kexts are only
+#              inspected). NullMoth 3.1's plugin needs a recent macOS 26 SDK: the Intel image's Xcode 26.3 (SDK 26.2) fails.
+#   intel      macos-15-intel: the payload built above, on a native x86_64 Mac at the plugin's minimum OS (Sequoia)
 on:
   push:
     branches: [main]
@@ -21,24 +22,16 @@ defaults:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-26, macos-15-intel]
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-26
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
-      - name: Xcode 26 (the plugin needs the macOS 26 SDK)
+      - name: Newest Xcode 26
         run: |
           x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          if [ -n "$x" ]; then sudo xcode-select -s "$x"; else echo "::warning::no Xcode 26 on this image"; ls -d /Applications/Xcode*.app; fi
-
-      - name: Runner
-        run: |
+          [ -n "$x" ] && sudo xcode-select -s "$x"
           sw_vers; uname -m; xcodebuild -version; xcrun --show-sdk-version; /bin/bash --version | head -1
-          command -v unifdef vtool kmutil
 
       - name: Cache release assets
         uses: actions/cache@v4
@@ -65,14 +58,56 @@ jobs:
         if: always()
         run: sudo -E ci/test-prime-select.sh . 2>&1 | tee prime-select.log
 
+      - name: Pack payload (tar keeps file modes; artifact zips do not)
+        if: always()
+        run: |
+          [ -d payload ] || exit 0
+          tar -czf osxLOQ-payload.tar.gz payload
+          tar -czf ci-inputs.tar.gz work/plugin.err work/nullmoth/plugin/nvmtl_card_select.h
+          shasum -a 256 osxLOQ-payload.tar.gz | tee osxLOQ-payload.tar.gz.sha256
+
       - name: Upload payload and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: payload-${{ matrix.runner }}
+          name: osxLOQ-payload-${{ github.sha }}
           path: |
-            payload/
+            osxLOQ-payload.tar.gz
+            osxLOQ-payload.tar.gz.sha256
+            ci-inputs.tar.gz
             *.log
-            work/plugin.err
           retention-days: 14
           if-no-files-found: warn
+
+  intel:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: osxLOQ-payload-${{ github.sha }}
+
+      - name: Unpack the payload macos-26 built
+        run: |
+          sw_vers; uname -m; /bin/bash --version | head -1
+          shasum -a 256 -c osxLOQ-payload.tar.gz.sha256
+          tar -xzf osxLOQ-payload.tar.gz && tar -xzf ci-inputs.tar.gz
+
+      - name: Build artefacts on native x86_64 (plugin dlopen without Rosetta, kext libraries)
+        if: always()
+        run: ci/test-built.sh . 2>&1 | tee built-intel.log
+
+      - name: prime-select / prime-run
+        if: always()
+        run: sudo -E ci/test-prime-select.sh . 2>&1 | tee prime-select-intel.log
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: intel-logs-${{ github.sha }}
+          path: "*-intel.log"
+          retention-days: 14
