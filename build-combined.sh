@@ -114,7 +114,7 @@ if [ $STAGE_ONLY = 0 ]; then
              say "  error kinds:"; grep -o 'error: .*' "$WORK/plugin.err" | sed -E "s/'[^']*'/'…'/g" | sort | uniq -c | sort -rn | head -15
              if grep -q "expected a type\|must have its declaration in interface" "$WORK/plugin.err"; then
                  say "  The macOS $sdk SDK lacks Metal API that NullMoth's plugin implements. CI: the 26.2 SDK (Xcode 26.3) fails,"
-                 say "  the SDK of Xcode 26.6 builds it. Install the newest Xcode 26 and select it: sudo xcode-select -s /Applications/Xcode.app"
+                 say "  the 26.5 SDK (Xcode 26.6) builds it. Install the newest Xcode 26 and select it: sudo xcode-select -s /Applications/Xcode.app"
              fi
              die "plugin compile failed (full log: $WORK/plugin.err)"; }
     # the same gates as NullMoth's release: no more warnings than its ceiling (0), and loadable on macOS 15 as well as 26
