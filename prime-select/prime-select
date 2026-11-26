@@ -1,0 +1,241 @@
+#!/bin/bash
+# prime-select for macOS — a port of the idea behind wildtruc/nvidia-prime-select (Linux, archived 2024) to a hackintosh
+# laptop with an AMD iGPU (Radeon 780M, nullarc) and an NVIDIA dGPU (RTX 4060 Laptop, NullMoth), both in one combined install.
+#
+#   sudo prime-select igpu          the 780M only: NVIDIA driver off (-nvoff)                        (Linux: prime-select intel)
+#   sudo prime-select on-demand     780M drives the desktop; chosen apps render on the 4060          (Linux: PRIME render offload)
+#   sudo prime-select nvidia        the 4060 only, BIOS display mux set to discrete; nullarc off      (Linux: prime-select nvidia)
+#   sudo prime-select nvidia-copy   no mux: the 4060 renders, frames are copied to the 780M's panel  (Linux: reverse PRIME)
+#        prime-select query         configured mode, running mode, GPUs and app assignments
+#   sudo prime-select app <App> nvidia|igpu|default    per-app GPU for on-demand (stored by name, applied at login)
+#        prime-select apply-apps    turn the per-app list into NVMTL_CARD for this login (run by the LaunchAgent)
+#   options: --dry-run (print, change nothing)   --efi <EFI folder> (default: the ESP OpenCore booted from)
+#
+# Like the Linux tool, a mode change takes effect after a restart. Where Linux edited xorg.conf, ld.so.conf and the GRUB
+# command line, this edits OpenCore's config.plist (boot-args, PhxBringup.kext), nullarc's boot flags in /Users/Shared/gpu
+# and the plugin's files in /Library/GPUBundles. OpenCore lists boot-args under NVRAM -> Delete in most configs (and in the
+# opencore-7840hs-kit), so `nvram boot-args=...` alone would be undone at the next boot: config.plist is the source of truth;
+# NVRAM is written too when the config does not delete it.
+set -euo pipefail
+
+VERSION=1.0.0
+GUID=7C436110-AB2A-4BBB-A880-FE41995C9F82
+OCGUID=4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102
+PB=${PRIME_PLISTBUDDY:-/usr/libexec/PlistBuddy}
+G=${PRIME_GPU_DIR:-/Users/Shared/gpu}                 # nullarc's boot flags
+GB=${PRIME_GPUBUNDLES:-/Library/GPUBundles}
+CONFDIR=${PRIME_CONFDIR:-/Library/Application Support/prime-select}
+APPS="$CONFDIR/apps.conf"; PRIMECONF="$CONFDIR/prime.conf"
+MODES="igpu on-demand nvidia nvidia-copy"
+# every boot-arg this tool owns: removed before a mode adds its own, so switching modes never stacks them
+OWNED="-nvoff -phxoff -phxbringupoff nvmultigpu=1 nvrtd3=1 nmhybrid=1 nmhybrid=2 nvrtd3res=*"
+# boot-args both drivers need in every mode (never removed): NullMoth README "OpenCore" + nullarc INSTALL.md
+REQUIRED="amfi=0x80 amfi_get_out_of_my_way=0x1 ipc_control_port_options=0 -amfipassbeta phxdebug=1 nvfb=1 nvaccel=1 nvfbheads=4 -nvkmsnosmooth"
+# SIP: NullMoth's tested 0x0A43 (430A0000) OR nullarc's 0x087F (7F080000) = 0x0A7F, little-endian data 7F0A0000
+CSR_HEX=7F0A0000
+DRY=0; EFI_ARG=""
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'prime-select: %s\n' "$*" >&2; exit 1; }
+need_root() { [ "$DRY" = 1 ] || [ "$(id -u)" = 0 ] || die "run it with sudo: sudo prime-select $*"; }
+run() { if [ "$DRY" = 1 ]; then say "  would run: $*"; else "$@"; fi; }
+
+# ------------------------------------------------------------------------------ OpenCore config.plist
+find_efi() {
+    [ -n "$EFI_ARG" ] && { echo "$EFI_ARG"; return; }
+    [ -n "${PRIME_EFI:-}" ] && { echo "$PRIME_EFI"; return; }
+    # OpenCore records the path it booted from: ...HD(1,GPT,<partition GUID>,...)/\EFI\...
+    local bp guid dev mp
+    bp=$(nvram "$OCGUID:boot-path" 2>/dev/null | cut -f2- || true)
+    guid=$(grep -oE 'GPT,[0-9A-Fa-f-]{36}' <<<"$bp" | head -1 | cut -d, -f2 || true)
+    [ -n "$guid" ] || die "OpenCore's boot-path is not in NVRAM (ExposeSensitiveData?); give the EFI folder with --efi /Volumes/EFI/EFI"
+    for dev in $(diskutil list | grep -oE 'disk[0-9]+s[0-9]+' | sort -u); do
+        if diskutil info "$dev" 2>/dev/null | grep -qi "Partition UUID: *$guid"; then
+            mp=$(diskutil info "$dev" | sed -n 's/^ *Mount Point: *//p')
+            if [ -z "$mp" ]; then run diskutil mount "$dev" >/dev/null; mp=$(diskutil info "$dev" | sed -n 's/^ *Mount Point: *//p'); fi
+            [ -n "$mp" ] || die "could not mount $dev (the ESP OpenCore booted from)"
+            echo "$mp/EFI"; return
+        fi
+    done
+    die "no partition matches OpenCore's boot GUID $guid; give the EFI folder with --efi"
+}
+
+cfg_args() { "$PB" -c "Print :NVRAM:Add:$GUID:boot-args" "$CFG" 2>/dev/null || true; }
+cfg_deletes_bootargs() {
+    local i=0 v
+    while v=$("$PB" -c "Print :NVRAM:Delete:$GUID:$i" "$CFG" 2>/dev/null); do [ "$v" = boot-args ] && return 0; i=$((i+1)); done
+    return 1
+}
+kext_index() {   # Kernel -> Add index of a BundlePath, or nothing
+    local i=0 v
+    while v=$("$PB" -c "Print :Kernel:Add:$i:BundlePath" "$CFG" 2>/dev/null); do [ "$v" = "$1" ] && { echo $i; return; }; i=$((i+1)); done
+}
+kext_enabled() { local i; i=$(kext_index "$1"); [ -n "$i" ] && "$PB" -c "Print :Kernel:Add:$i:Enabled" "$CFG" 2>/dev/null || echo missing; }
+
+# remove the owned args, add the mode's (order of the others is kept)
+mode_args() {
+    local cur="$1"; shift
+    local out=() t o keep
+    for t in $cur; do
+        keep=1
+        for o in $OWNED; do case "$t" in $o) keep=0 ;; esac; done
+        [ $keep = 1 ] && out+=("$t")
+    done
+    for t in $REQUIRED; do
+        case " ${out[*]-} " in *" $t "*) ;; *) out+=("$t") ;; esac
+    done
+    for t in "$@"; do [ -n "$t" ] && out+=("$t"); done
+    echo "${out[*]-}"
+}
+
+infer_mode() {   # from a boot-args string (+ PhxBringup state)
+    local a=" $1 " phx="$2"
+    case "$a" in
+        *" nmhybrid=1 "*|*" nmhybrid=2 "*) echo nvidia-copy ;;
+        *" -nvoff "*) echo igpu ;;
+        *" -phxbringupoff "*|*" -phxoff "*) echo nvidia ;;
+        *) if [ "$phx" = false ]; then echo nvidia; elif [[ "$a" == *" nvmultigpu=1 "* ]]; then echo on-demand; else echo unknown; fi ;;
+    esac
+}
+
+# ------------------------------------------------------------------------------ live state
+accel_ids() {   # "<registry id> <class>" for every Metal accelerator of both drivers, ascending = NVMTL_CARD ordinal order
+    local c
+    for c in NVAccel NMXAccel; do
+        ioreg -r -c "$c" -d 1 2>/dev/null | grep -oE "<class $c, id 0x[0-9a-fA-F]+" | sed -E "s/<class ($c), id (0x[0-9a-fA-F]+)/\2 \1/"
+    done | while read -r id cls; do printf '%d %s\n' "$id" "$cls"; done | sort -n
+}
+ordinal_of() {   # ordinal of the first accelerator of class $1, or nothing
+    local n=0 id cls
+    while read -r id cls; do [ "$cls" = "$1" ] && { echo $n; return; }; n=$((n+1)); done < <(accel_ids)
+}
+
+apply_apps() {
+    local nv ig spec=() app gpu
+    nv=$(ordinal_of NVAccel); ig=$(ordinal_of NMXAccel)
+    if [ -z "$nv" ] || [ -z "$ig" ]; then
+        say "apply-apps: both GPUs are needed (NVIDIA: ${nv:-none}, 780M: ${ig:-none}); NVMTL_CARD left unset"
+        run launchctl unsetenv NVMTL_CARD; return 0
+    fi
+    if [ -f "$APPS" ]; then
+        while read -r gpu app; do     # "<gpu> <process name, may contain spaces>"
+            case "$gpu" in ''|\#*) continue ;; esac
+            [ -n "$app" ] || continue
+            case "$gpu" in nvidia) spec+=("$app=$nv") ;; igpu) spec+=("$app=$ig") ;; esac
+        done < "$APPS"
+    fi
+    spec+=("*=$ig")   # everything else on the 780M (the panel GPU), as on Apple's two-GPU Macs
+    local v; v=$(IFS=,; echo "${spec[*]}")
+    run launchctl setenv NVMTL_CARD "$v"
+    say "NVMTL_CARD=$v   (NVIDIA is card $nv, the 780M card $ig; apps launched from now on use it)"
+}
+
+query() {
+    local efi cfgmode args phx live
+    say "prime-select $VERSION"
+    if efi=$(find_efi 2>/dev/null) && [ -f "$efi/OC/config.plist" ]; then
+        CFG="$efi/OC/config.plist"; args=$(cfg_args); phx=$(kext_enabled PhxBringup.kext)
+        cfgmode=$(infer_mode "$args" "$phx")
+        say "configured (next boot): $cfgmode"
+        say "  config.plist: $CFG"
+        say "  boot-args:    $args"
+        say "  PhxBringup:   $phx    boot-args deleted by OpenCore each boot: $(cfg_deletes_bootargs && echo yes || echo no)"
+    else
+        say "configured (next boot): unknown (EFI not found; use --efi)"
+    fi
+    live=$(sysctl -n kern.bootargs 2>/dev/null || true)
+    say "running (this boot):    $(infer_mode "$live" "$( [[ " $live " == *" -phxbringupoff "* ]] && echo false || echo true)")"
+    say "  kern.bootargs: $live"
+    say "  drivers:       $(kmutil showloaded --list-only 2>/dev/null | grep -oE 'com\.(nullmoth|luuumi)\.[A-Za-z0-9.]+' | sort -u | tr '\n' ' ')"
+    say "  headless:      NVIDIA $(sysctl -n debug.nvaccel_headless 2>/dev/null || echo -)  780M $(sysctl -n debug.nmxaccel_headless 2>/dev/null || echo -)"
+    say "  780M ready:    $([ -e "$GB/nvmtl/nmx-ready" ] && echo yes || echo no)"
+    local n=0 id cls
+    while read -r id cls; do say "  card $n: $cls (registry id $(printf '0x%x' "$id"))"; n=$((n+1)); done < <(accel_ids)
+    say "  NVMTL_CARD:    $(launchctl getenv NVMTL_CARD 2>/dev/null || true)"
+    [ -f "$APPS" ] && { say "per-app GPU ($APPS, <gpu> <process name>):"; grep -vE '^\s*(#|$)' "$APPS" | sed 's/^/  /'; } || true
+}
+
+set_mode() {
+    local mode="$1"
+    need_root "$mode"
+    local efi; efi=$(find_efi); CFG="$efi/OC/config.plist"
+    [ -f "$CFG" ] || die "$CFG not found"
+    local rtd3res=""; [ -f "$PRIMECONF" ] && rtd3res=$(sed -n 's/^NVRTD3RES=//p' "$PRIMECONF" | tail -1)
+    local cur new phx_on add=()
+    cur=$(cfg_args)
+    case "$mode" in
+        igpu)        add=(-nvoff); phx_on=true ;;
+        on-demand)   add=(nvmultigpu=1); [ -n "$rtd3res" ] && add+=(nvrtd3=1 "nvrtd3res=$rtd3res"); phx_on=true ;;
+        nvidia)      add=(-phxbringupoff); phx_on=false ;;
+        nvidia-copy) add=(-phxbringupoff nmhybrid=1); phx_on=false
+                     [ -d /Library/Extensions/NMGopFB.kext ] || say "! NMGopFB.kext is not installed: without it nvidia-copy leaves the panel on the firmware framebuffer"
+                     say "! nvidia-copy wants the AMD_Vanilla '_mtrr_update_action | Fix PAT' kernel patch OFF (NullMoth HYBRID-LAPTOPS.md)" ;;
+        *) die "unknown mode $mode (one of: $MODES)" ;;
+    esac
+    new=$(mode_args "$cur" "${add[@]}")
+    say "mode $mode"
+    say "  config.plist: $CFG"
+    say "  boot-args:    $cur"
+    say "            ->  $new"
+    local idx; idx=$(kext_index PhxBringup.kext)
+    [ -n "$idx" ] || say "! PhxBringup.kext is not in Kernel -> Add; nullarc cannot start in any mode"
+    if [ "$DRY" = 1 ]; then
+        say "  PhxBringup.kext Enabled -> $phx_on;  csr-active-config -> $CSR_HEX"
+        say "  nullarc flags: phxboot-combined on, phxboot-m2 $([ $phx_on = true ] && echo on || echo unchanged), phxboot-off $([ $phx_on = true ] && echo removed || echo set)"
+        [ "$mode" = on-demand ] && [ -z "$rtd3res" ] && say "  note: idle power-off of the 4060 needs NVRTD3RES=<ACPI path> in $PRIMECONF (see README)"
+        say "(dry run: nothing changed)"; return 0
+    fi
+    cp -p "$CFG" "$CFG.prime-select.$(date +%Y%m%d-%H%M%S)"
+    "$PB" -c "Set :NVRAM:Add:$GUID:boot-args $new" "$CFG"
+    # SIP: both drivers' bits (write the 4 bytes through a file: PlistBuddy cannot take hex data inline)
+    local csrf; csrf=$(mktemp); printf "$(echo "$CSR_HEX" | sed 's/../\\x&/g')" > "$csrf"
+    "$PB" -c "Delete :NVRAM:Add:$GUID:csr-active-config" "$CFG" >/dev/null 2>&1 || true
+    "$PB" -c "Add :NVRAM:Add:$GUID:csr-active-config data" -c "Import :NVRAM:Add:$GUID:csr-active-config $csrf" "$CFG"
+    rm -f "$csrf"
+    [ -n "$idx" ] && "$PB" -c "Set :Kernel:Add:$idx:Enabled $phx_on" "$CFG"
+    plutil -lint "$CFG" >/dev/null || die "config.plist no longer parses; restore the .prime-select backup next to it"
+    if ! cfg_deletes_bootargs; then nvram boot-args="$new"; fi
+    mkdir -p "$G"
+    touch "$G/phxboot-combined"
+    if [ "$phx_on" = true ]; then rm -f "$G/phxboot-off"; touch "$G/phxboot-m2"; else touch "$G/phxboot-off"; fi
+    mkdir -p "$CONFDIR"; echo "$mode" > "$CONFDIR/mode"
+    [ "$mode" = on-demand ] && [ -z "$rtd3res" ] && say "note: the 4060 stays powered while idle; set NVRTD3RES in $PRIMECONF for power-off (see README)"
+    say "Restart to switch to $mode."
+}
+
+set_app() {
+    local app="${1:-}" gpu="${2:-}"
+    [ -n "$app" ] && [ -n "$gpu" ] || die "usage: sudo prime-select app <process (executable) name> nvidia|igpu|default"
+    case "$gpu" in nvidia|igpu|default) ;; *) die "GPU must be nvidia, igpu or default" ;; esac
+    [[ "$app" =~ ^[A-Za-z0-9._\ -]+$ ]] && [[ "$app" != *,* ]] || die "process name '$app' has characters NVMTL_CARD cannot carry"
+    need_root app
+    mkdir -p "$CONFDIR"; touch "$APPS"
+    local tmp; tmp=$(mktemp)
+    # one line per process, "<gpu> <name>"; the name is compared whole, so "Blender" never removes "Blender Helper"
+    awk -v n="$app" '{ g=$1; sub(/^[^ ]+ /, ""); if ($0 != n) print g " " $0 }' "$APPS" > "$tmp"
+    [ "$gpu" = default ] || printf '%s %s\n' "$gpu" "$app" >> "$tmp"
+    if [ "$DRY" = 1 ]; then say "apps.conf would be:"; cat "$tmp"; rm -f "$tmp"; return; fi
+    install -m 644 "$tmp" "$APPS"; rm -f "$tmp"
+    say "$app -> $gpu. It applies to apps started after the next login, or now with: prime-select apply-apps"
+}
+
+# ------------------------------------------------------------------------------ main
+ARGS=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --dry-run) DRY=1 ;;
+        --efi) EFI_ARG="${2:?--efi needs a folder}"; shift ;;
+        -h|--help|help) sed -n '2,21p' "$0"; exit 0 ;;
+        --version) echo "$VERSION"; exit 0 ;;
+        *) ARGS+=("$1") ;;
+    esac
+    shift
+done
+CMD="${ARGS[0]:-query}"
+case "$CMD" in
+    igpu|on-demand|nvidia|nvidia-copy) set_mode "$CMD" ;;
+    query|status|get-current) query ;;
+    app) set_app "${ARGS[1]:-}" "${ARGS[2]:-}" ;;
+    apply-apps) apply_apps ;;
+    *) die "unknown command $CMD (see prime-select --help)" ;;
+esac

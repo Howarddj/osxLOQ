@@ -1,0 +1,149 @@
+diff --git a/plugin/NVMTLDevice.m b/plugin/NVMTLDevice.m
+index 35bb24e..8b04bcf 100644
+--- a/plugin/NVMTLDevice.m
++++ b/plugin/NVMTLDevice.m
+@@ -233,8 +233,11 @@ static nvk_queue *nvmtl_device_queue(void) {
+ }
+ static bool nvmtl_accel_armed(void)
+ {
++    // Each accelerator has its own arm switch: NullMoth's NVAccel debug.nvaccelfb, nullarc's PhxAccel debug.nmxaccelfb
++    // (renamed in the combined build so the two drivers' sysctls no longer share names).
+     int v = 0; size_t n = sizeof v;
+-    if (sysctlbyname("debug.nvaccelfb", &v, &n, NULL, 0) != 0) return false;
++    const char *knob = nvmtl_vk_vendor() == 0x10de ? "debug.nvaccelfb" : "debug.nmxaccelfb";
++    if (sysctlbyname(knob, &v, &n, NULL, 0) != 0) return false;
+     return v != 0;
+ }
+ #include <dlfcn.h>
+@@ -745,7 +748,11 @@ static bool nvmtl_process_is_allowed(void)
+     // on the GPU that owns the display, as on Apple's two-GPU Macs. The list below cannot express this: "*" matches
+     // WindowServer before its "!WindowServer" line is reached.
+     { int hv = 0; size_t hn = sizeof hv;
+-      if (!strcmp(me, "WindowServer") && (nvmtl_vk_vendor() != 0x10de ||
++      // nullarc (PhxAccel): an AMD accelerator that drives its own panel (debug.nmxaccel_headless reads 0) composites
++      // WindowServer. Ported from nullarc's tools/nvmtl-patches/0001-windowserver-on-amd-panel.patch (written for 2.4.1).
++      int ahv = 1; size_t ahn = sizeof ahv;
++      const bool amdPanel = nvmtl_vk_vendor() == 0x1002 && sysctlbyname("debug.nmxaccel_headless", &ahv, &ahn, NULL, 0) == 0 && !ahv;
++      if (!strcmp(me, "WindowServer") && !amdPanel && (nvmtl_vk_vendor() != 0x10de ||
+                                           (sysctlbyname("debug.nvaccel_headless", &hv, &hn, NULL, 0) == 0 && hv))) {
+           nvlog("  headless GPU: no device for WindowServer (it composites on the GPU that owns the display)"); return false; } }
+     if (getenv("NVMTL_ENABLE")) return true;
+@@ -871,13 +878,28 @@ static BOOL nvmtl_card_wanted(mach_port_t port)
+         IOObjectRelease(it);
+     }
+     const int ordinal = nvmtl_card_ordinal(ids, n, mine);
+-    int prim = -1;
++    /* combined nullarc + NullMoth: is the panel on the NMX (AMD) GPU with every NVIDIA card headless? */
++    int nmxh = -1, nvh = -1; size_t hs = sizeof nmxh;
++    if (sysctlbyname("debug.nmxaccel_headless", &nmxh, &hs, NULL, 0) != 0) nmxh = -1;
++    hs = sizeof nvh;
++    if (sysctlbyname("debug.nvaccel_headless", &nvh, &hs, NULL, 0) != 0) nvh = -1;
++    /* nullarc's phxboot writes this marker after the 780M came up in this boot; an older file is a previous boot's */
++    int nmx_ready = 0;
++    { struct stat st; struct timeval bt; size_t bl = sizeof bt;
++      if (stat("/Library/GPUBundles/nvmtl/nmx-ready", &st) == 0 && sysctlbyname("kern.boottime", &bt, &bl, NULL, 0) == 0)
++          nmx_ready = st.st_mtime >= bt.tv_sec; }
++    const int display_nmx = nvmtl_display_primary_is_nmx((int)n - nvidia, nmxh, nmx_ready, nvidia, nvh);
++    int nvprop = -1;
+     if (nv) {
+         CFTypeRef v = IORegistryEntryCreateCFProperty(port, CFSTR("NVAccelPrimary"), kCFAllocatorDefault, 0);
+-        if (v) { if (CFGetTypeID(v) == CFBooleanGetTypeID()) prim = CFBooleanGetValue((CFBooleanRef)v) ? 1 : 0; CFRelease(v); }
+-    } else prim = nvmtl_card_nmx_primary(nvidia);
++        if (v) { if (CFGetTypeID(v) == CFBooleanGetTypeID()) nvprop = CFBooleanGetValue((CFBooleanRef)v) ? 1 : 0; CFRelease(v); }
++    }
++    const int prim = nvmtl_card_primary(nv, nvprop, nvidia, display_nmx);
+     const int wanted = nvmtl_card_for(getenv("NVMTL_CARD"), getprogname());
+-    const int ok = nvmtl_card_accept(1, wanted, prim, ordinal);
++    const int ws = nvmtl_card_windowserver(!strcmp(getprogname(), "WindowServer"), nv, display_nmx);
++    const int ok = ws >= 0 ? ws : nvmtl_card_accept(1, wanted, prim, ordinal);
++    if (display_nmx) nvlog("nvmultigpu: panel on the AMD/Intel GPU, NVIDIA headless: the panel GPU is primary%s",
++                           ws >= 0 ? " (WindowServer stays on it)" : "");
+     nvlog("nvmultigpu: %s accelerator %llu is card %d of %u, primary=%d, assignment=%d: %s", nv ? "NVIDIA" : "AMD/Intel",
+           (unsigned long long)mine, ordinal, n, prim, wanted, ok ? "this process's device" : "left to another process");
+     if (ok) {
+diff --git a/plugin/nvmtl_card_select.h b/plugin/nvmtl_card_select.h
+index deb1be0..07868bc 100644
+--- a/plugin/nvmtl_card_select.h
++++ b/plugin/nvmtl_card_select.h
+@@ -68,6 +68,38 @@ static inline int nvmtl_card_nmx_primary(int nvidia_count)
+     return nvidia_count > 0 ? 0 : -1;
+ }
+ 
++/* Hybrid laptop with the panel on the AMD/Intel GPU (combined nullarc + NullMoth install). The NMX accelerator drives its own
++   panel (debug.nmxaccel_headless reads 0; nullarc's PhxAccel on a Radeon 780M) and every NVIDIA card is headless
++   (debug.nvaccel_headless reads 1). Then the panel GPU is the primary, as on Apple's two-GPU MacBook Pros: WindowServer and
++   every process without an assignment take it, and an application gets the NVIDIA card only through NVMTL_CARD.
++   Without the rule, nvmtl_card_nmx_primary marks the panel GPU "not primary" while the headless NVIDIA card refuses
++   WindowServer, so WindowServer is offered no Metal device at all.
++   nmx_ready: nullarc's phxboot brought the 780M up during this boot (it writes /Library/GPUBundles/nvmtl/nmx-ready after a
++   good bring-up; a file older than the boot does not count). Until then, or when the bring-up failed, the NMX GPU is not
++   primary, so applications keep NullMoth's rule and use the NVIDIA card instead of a GPU that is not running.
++   Inputs: nmx_count NMXAccel services; nmx_headless the sysctl (0 drives a panel, 1 headless, -1 not published);
++   nvidia_count NVAccel services; nvidia_headless the sysctl (1 headless, 0 drives a display, -1 not published). */
++static inline int nvmtl_display_primary_is_nmx(int nmx_count, int nmx_headless, int nmx_ready, int nvidia_count, int nvidia_headless)
++{
++    return nmx_count == 1 && nmx_headless == 0 && nmx_ready && (nvidia_count == 0 || nvidia_headless == 1);
++}
++
++/* primary_prop for nvmtl_card_accept, for either accelerator class. With the panel on the NMX GPU the NVIDIA cards are never
++   primary and the NMX GPU is; otherwise NVIDIA keeps NVAccelPrimary and the NMX GPU follows nvmtl_card_nmx_primary. */
++static inline int nvmtl_card_primary(int is_nvidia, int nv_primary_prop, int nvidia_count, int display_nmx)
++{
++    if (display_nmx) return is_nvidia ? 0 : 1;
++    return is_nvidia ? nv_primary_prop : nvmtl_card_nmx_primary(nvidia_count);
++}
++
++/* WindowServer composites on the GPU that owns the panel whatever NVMTL_CARD says (an assignment such as "*=1" meant for
++   applications must not move the desktop to a headless card). 1 accept, 0 refuse, -1 no rule (fall through). */
++static inline int nvmtl_card_windowserver(int is_windowserver, int is_nvidia, int display_nmx)
++{
++    if (!is_windowserver || !display_nmx) return -1;
++    return is_nvidia ? 0 : 1;
++}
++
+ /* Naming one of several GPUs of the same model. Mesa's device-select layer takes "vendor:device" (the last matching GPU wins,
+    so two identical cards cannot be told apart) or, in DRI_PRIME, a PCI location tag "pci-DDDD_BB_SS_F". The accelerator's PCI
+    parent publishes its location as "pcidebug" ("bus:device:function", decimal). */
+diff --git a/tools/test_card_select.c b/tools/test_card_select.c
+index 43b7f06..edbf813 100644
+--- a/tools/test_card_select.c
++++ b/tools/test_card_select.c
+@@ -22,6 +22,38 @@ int main(void)
+     arm("a number above 7, text, or an empty setting is no assignment",
+         nvmtl_card_for("8", "G") == -1 && nvmtl_card_for("x", "G") == -1 && nvmtl_card_for("", "G") == -1 && nvmtl_card_for("G=9", "G") == -1 && nvmtl_card_for("G=ab", "G") == -1);
+     arm("a malformed entry costs only that entry", nvmtl_card_for("G=x,H=2", "H") == 2 && nvmtl_card_for("G=x,H=2", "G") == -1);
++    /* combined nullarc + NullMoth on a hybrid laptop (Ryzen 7 7840HS: Radeon 780M via PhxAccel drives the panel, RTX 4060 headless) */
++    arm("hybrid: one NMX GPU driving its panel and a headless NVIDIA card makes the panel GPU primary",
++        nvmtl_display_primary_is_nmx(1, 0, 1, 1, 1) == 1);
++    arm("hybrid: not when the NVIDIA card drives a display (BIOS mux on discrete), nor when its state is unknown",
++        nvmtl_display_primary_is_nmx(1, 0, 1, 1, 0) == 0 && nvmtl_display_primary_is_nmx(1, 0, 1, 1, -1) == 0);
++    arm("hybrid: not when the NMX GPU is headless (NullMoth's own copy path) or unpublished, nor with two NMX GPUs",
++        nvmtl_display_primary_is_nmx(1, 1, 1, 1, 1) == 0 && nvmtl_display_primary_is_nmx(1, -1, 1, 1, 1) == 0 &&
++        nvmtl_display_primary_is_nmx(2, 0, 1, 1, 1) == 0);
++    arm("hybrid: not before phxboot reports the 780M up, nor after a failed bring-up (apps then use the NVIDIA card)",
++        nvmtl_display_primary_is_nmx(1, 0, 0, 1, 1) == 0 && nvmtl_card_primary(0, -1, 1, 0) == 0 && nvmtl_card_primary(1, 1, 1, 0) == 1);
++    arm("an AMD-only machine with nullarc driving the panel: primary as well",
++        nvmtl_display_primary_is_nmx(1, 0, 1, 0, -1) == 1);
++    arm("without the rule nothing changes: NVIDIA keeps NVAccelPrimary and NMX follows nvmtl_card_nmx_primary",
++        nvmtl_card_primary(1, 1, 1, 0) == 1 && nvmtl_card_primary(1, 0, 1, 0) == 0 && nvmtl_card_primary(1, -1, 1, 0) == -1 &&
++        nvmtl_card_primary(0, -1, 1, 0) == nvmtl_card_nmx_primary(1) && nvmtl_card_primary(0, -1, 0, 0) == nvmtl_card_nmx_primary(0));
++    arm("with the rule the NMX GPU is primary and NVIDIA is not, whatever NVAccelPrimary says",
++        nvmtl_card_primary(0, -1, 1, 1) == 1 && nvmtl_card_primary(1, 1, 1, 1) == 0);
++    {   /* registry order on the laptop: NMX (780M) ordinal 0, NVIDIA (4060) ordinal 1 */
++        const int dn = 1, nmx = 0, nvc = 1;
++        int pn = nvmtl_card_primary(0, -1, 1, dn), pv = nvmtl_card_primary(1, 1, 1, dn);
++        arm("hybrid, no assignment: exactly one card takes an ordinary app, and it is the panel GPU",
++            nvmtl_card_accept(1, -1, pn, nmx) == 1 && nvmtl_card_accept(1, -1, pv, nvc) == 0);
++        int w = nvmtl_card_for("Blender=1,*=0", "Blender");
++        arm("hybrid, NVMTL_CARD=Blender=1: Blender takes the 4060 and not the 780M (prime-run)",
++            nvmtl_card_accept(1, w, pv, nvc) == 1 && nvmtl_card_accept(1, w, pn, nmx) == 0);
++        w = nvmtl_card_for("*=1", "WindowServer");
++        int wsn = nvmtl_card_windowserver(1, 0, dn), wsv = nvmtl_card_windowserver(1, 1, dn);
++        arm("hybrid, NVMTL_CARD=*=1 (every app on the 4060): WindowServer still stays on the 780M",
++            w == 1 && wsn == 1 && wsv == 0);
++        arm("the WindowServer rule is silent for other processes and when the panel is not on the NMX GPU",
++            nvmtl_card_windowserver(0, 0, 1) == -1 && nvmtl_card_windowserver(1, 0, 0) == -1 && nvmtl_card_windowserver(1, 1, 0) == -1);
++    }
+     {   /* the single-vendor path is unchanged: with NVIDIA cards only, the ordinal is the sorted position the old code computed */
+         unsigned long long ids[3] = { 33, 7, 21 };
+         int old[3];

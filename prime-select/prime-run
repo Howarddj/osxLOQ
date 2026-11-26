@@ -1,0 +1,22 @@
+#!/bin/bash
+# prime-run for macOS: start one program on the NVIDIA GPU (on-demand mode), like Linux's prime-run / __NV_PRIME_RENDER_OFFLOAD=1.
+#
+#   prime-run /Applications/Blender.app            an app bundle (opened with `open --env`, so it gets the variable)
+#   prime-run ./mybench --frames 100               a command line program
+#   PRIME_GPU=igpu prime-run …                     force the 780M instead
+#
+# NullMoth's plugin gives each process one Metal device. NVMTL_CARD=<n> picks the card by its ordinal among all Metal
+# accelerators of both drivers in registry order, which can differ between boots, so the ordinal is looked up now.
+set -euo pipefail
+[ $# -ge 1 ] || { sed -n '2,8p' "$0"; exit 2; }
+want=NVAccel; [ "${PRIME_GPU:-nvidia}" = igpu ] && want=NMXAccel
+n=0; card=""
+while read -r id cls; do [ "$cls" = "$want" ] && { card=$n; break; }; n=$((n+1)); done < <(
+    for c in NVAccel NMXAccel; do
+        ioreg -r -c "$c" -d 1 2>/dev/null | grep -oE "<class $c, id 0x[0-9a-fA-F]+" | sed -E "s/<class ($c), id (0x[0-9a-fA-F]+)/\2 \1/"
+    done | while read -r i c; do printf '%d %s\n' "$i" "$c"; done | sort -n)
+[ -n "$card" ] || { echo "prime-run: no $want accelerator is running (is the combined driver in on-demand mode? prime-select query)" >&2; exit 1; }
+if [[ "$1" == *.app || "$1" == *.app/ ]]; then
+    exec open -n --env "NVMTL_CARD=$card" -a "$1" --args "${@:2}"
+fi
+NVMTL_CARD=$card exec "$@"

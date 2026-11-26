@@ -1,0 +1,73 @@
+name: macOS build + tests
+
+# Builds the combined nullarc + NullMoth package on GitHub's Macs and tests everything that does not need the laptop's
+# GPUs: patches, NullMoth's host tests, PhxAccel.kext and the Metal plugin with Apple's toolchain, dlopen of the plugin,
+# kext imports against the runner's kernel, prime-select / prime-run under /bin/bash 3.2, install-combined.sh --check.
+#   macos-26        Tahoe, the laptop's OS (Apple silicon: x86_64 code runs under Rosetta, kexts are only inspected)
+#   macos-15-intel  a native x86_64 Mac (Sequoia), the plugin's minimum OS
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash   # explicit bash = -eo pipefail, so `cmd | tee log` fails when cmd does
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Runner
+        run: |
+          sw_vers; uname -m; xcodebuild -version; xcrun --show-sdk-version; /bin/bash --version | head -1
+          command -v unifdef vtool kmutil
+
+      - name: Cache release assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            work/nullmoth-nvidia-3.1.tar.gz
+            work/nullarc-0.4.0-alpha.zip
+          key: release-assets-${{ hashFiles('build-combined.sh') }}
+
+      - name: build-combined.sh
+        run: ./build-combined.sh 2>&1 | tee build.log
+
+      - name: Collision sweep (patched sources + built PhxAccel)
+        run: |
+          bash tools/collision_sweep.sh work/nullarc work/nullmoth \
+            work/nullarc/src/phxaccel/build/PhxAccel.kext/Contents/MacOS/PhxAccel | tee collision.log
+          ! grep -E 'SHARED=[1-9]' collision.log
+
+      - name: Build artefacts (plugin dlopen, kext imports, installer --check)
+        if: always()
+        run: ci/test-built.sh . 2>&1 | tee built.log
+
+      - name: prime-select / prime-run
+        if: always()
+        run: sudo -E ci/test-prime-select.sh . 2>&1 | tee prime-select.log
+
+      - name: Upload payload and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: payload-${{ matrix.runner }}
+          path: |
+            payload/
+            *.log
+            work/plugin.err
+          retention-days: 14
+          if-no-files-found: warn

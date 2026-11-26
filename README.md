@@ -1,0 +1,111 @@
+# nullarc + NullMoth combined, with prime-select for macOS
+
+This package runs **both** GPUs of a Ryzen 7 7840HS laptop under macOS Tahoe:
+- the **Radeon 780M**, driven by nullarc, shows the desktop,
+- the **RTX 4060 Laptop**, driven by NullMoth, renders the apps you choose.
+
+**`prime-select`** switches between four modes, as nvidia-prime-select did on Linux.
+
+> **Status: not yet run on hardware.** Everything that can be checked without a Mac and the laptop has been checked (see "What was verified" below). The first real boot is the test. Keep a working OpenCore EFI on a USB stick.
+>
+> **Licence:** NullMoth's code, and the parts of nullarc derived from it, are **PolyForm Noncommercial 1.0.0**. Build and use this for noncommercial purposes only. The payload carries both projects' licence files.
+
+## The modes
+
+| `prime-select …` | What you get | Linux equivalent | BIOS GPU mode |
+|---|---|---|---|
+| `on-demand` (default) | 780M draws the desktop and runs apps; chosen apps render on the 4060 | PRIME render offload, `prime-run` | Hybrid |
+| `igpu` | 780M only, NVIDIA driver off (`-nvoff`) | `prime-select intel` | Hybrid |
+| `nvidia` | 4060 only, nullarc off; the panel must be wired to the 4060 | `prime-select nvidia` | **Discrete** (mux) |
+| `nvidia-copy` | 4060 renders, frames copied to the 780M's panel (NullMoth `nmhybrid=1` + `NMGopFB`) | reverse PRIME | Hybrid |
+| `query` | configured mode (next boot), running mode, both GPUs, app assignments | `prime-select query` | |
+
+A mode change edits OpenCore's `config.plist` and takes effect after a restart, as on Linux.
+
+**Running apps on the 4060 in on-demand mode:**
+
+```sh
+prime-run /Applications/Blender.app                # this launch only
+sudo prime-select app Blender nvidia               # always (applied at each login)
+sudo prime-select app Blender default              # undo
+prime-select apply-apps                            # apply the app list now, without logging out
+```
+
+App names are the **process (executable) names**, as Activity Monitor shows them: `Resolve`, not "DaVinci Resolve".
+
+**Idle power-off of the 4060** uses NullMoth's `nvrtd3`, which is off unless you set it up. To turn it on, write `NVRTD3RES=<ACPI path of the 4060's power resource>` into `/Library/Application Support/prime-select/prime.conf`, then run `sudo prime-select on-demand` again. NullMoth's 1401 app scan lists the candidate paths.
+
+## Build (on the Mac, once)
+
+```sh
+xcode-select --install                 # if the Command Line Tools are missing
+./build-combined.sh                    # ~5 min; fetches pinned sources, patches, tests, builds, assembles ./payload
+```
+
+The build pins every input by commit and SHA-256:
+- NullMoth **v3.1** (45040e9) and `nullmoth-nvidia-3.1.tar.gz`
+- nullarc **v0.4.0-alpha** (9dd76b6) and `nullarc-0.4.0-alpha.zip`
+
+It stops if a patch doesn't apply, a test fails, or a built binary is missing a change.
+
+## Install
+
+1. **OpenCore EFI:** put `payload/nullarc/EFI/OC/Kexts/PhxBringup.kext` there. This copy matches the 780M's `0x15BF` ID; the 0.4.0 release still lists only `0x1900`. It needs a Kernel → Add entry, which the opencore-7840hs-kit already adds. Restart.
+2. **Check, then install:**
+   ```sh
+   cd payload
+   sudo ./install-combined.sh --check
+   sudo ./install-combined.sh
+   ```
+3. **Restart**, then run `prime-select query`. Expect:
+   - both `com.nullmoth.*` and `com.luuumi.*` drivers loaded,
+   - `780M ready: yes`,
+   - cards 0 and 1 listed.
+
+**Recovery from the OpenCore picker:** add one of these boot-args for a single boot. Or select your USB EFI.
+- `-nvoff`: NVIDIA driver off
+- `-phxoff`: nullarc's accelerator off
+- `-phxbringupoff`: no 780M bring-up at all
+
+**After NullMoth's 1401 app updates its driver,** run `sudo ./install-combined.sh --overlay` to put the combined plugin back.
+
+**Uninstall:** `sudo ./uninstall-combined.sh`, then restart.
+
+## What was verified (without a Mac)
+
+| Check | Result |
+|---|---|
+| Both patches apply to the pristine upstream sources at the pinned commits | ✓ (`build-combined.sh --stage-only`) |
+| PhxAccel compiles for macOS after the patch (clang + MacKernelSDK, all 3 sources) | ✓ 0 errors |
+| Names both kexts register (classes, sysctls, boot-args): source sweep and compiled object | 0 shared (unpatched v0.4.0: 57 sysctls, 2 boot-args) |
+| NullMoth's own `test_card_select` with 11 new hybrid cases, and `test_gpu_policy` | PASS, original cases unchanged |
+| The edited plugin function, compiled with `-Wall -Wextra` against stubbed macOS APIs | 0 warnings |
+| prime-select on fake `nvram`/`diskutil`/`ioreg`/PlistBuddy: every mode, no stacked args, SIP bits, NVRAM only when not deleted, app names with spaces, both registry orders | ✓ |
+| `NVMTL_CARD` strings fed through NullMoth's real parser | ✓ |
+| nullarc's boot script, normal vs combined mode (allow list, ready marker) | ✓ |
+| Installer checks: healthy laptop, NVIDIA hidden by BIOS, tampered payload | ✓ |
+
+## Continuous integration (GitHub's Macs)
+
+`.github/workflows/macos.yml` runs on every push on two hosted Macs: **macos-26** (Tahoe, Apple silicon) and
+**macos-15-intel** (a native x86_64 Mac, the plugin's minimum OS). Each run builds everything with Apple's toolchain and then:
+
+- `ci/test-built.sh`: plugin is x86_64, minos 15.0, 0 warnings (NullMoth's ceiling), and `dlopen(RTLD_NOW)` succeeds on that
+  macOS (under Rosetta on Apple silicon); PhxAccel's libraries and imports resolve against the runner's kernel (`kmutil`);
+  PhxBringup carries the Phoenix IDs and a valid signature; the manifest verifies; `install-combined.sh --check` refuses the
+  runner (no 780M or 4060) cleanly and changes nothing
+- `ci/test-prime-select.sh`: every mode against a scratch config.plist with Apple's PlistBuddy/plutil under `/bin/bash` 3.2,
+  query reading each mode back, the per-app list, `NVMTL_CARD` through NullMoth's parser, a real `launchctl` round trip, `prime-run`
+- `tools/collision_sweep.sh` on the patched sources and the built PhxAccel
+
+The payload each Mac built is attached to the run as an artifact (`payload-macos-26`), so it can be installed without building.
+None of this loads a kext or touches a GPU: the hosted Macs have neither a Radeon nor an NVIDIA card.
+
+## Not verified: needs the laptop
+
+- That NullMoth 3.1's plugin drives nullarc's 780M as well as nullarc's own 2.4.1-based plugin does. See PORTING.md: four nullarc-only features aren't in 3.1.
+- WindowServer on the 780M with a headless 4060 next to it, and apps' frames copied from the 4060 to the 780M's panel.
+- Sleep and wake with both drivers loaded, and the `nvrtd3` power-off.
+- `nvidia-copy` (NMGopFB): NullMoth itself says it "has not run on a hybrid laptop".
+
+Files: `DESIGN.md` (research and decisions), `PORTING.md` (plugin features still to port), `patches/`, `prime-select/`, `tools/` (rename script, collision sweep, plugin merge).
