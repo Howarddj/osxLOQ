@@ -9,7 +9,7 @@
 #   osxLOQ/payload.tar.gz            ./payload from build-combined.sh (tar keeps modes and links; the stick is exFAT)
 #   osxLOQ/wifi-kexts.tar.gz         AirPort_RTW89 0.7.1 + Ventura's Wi-Fi stack (opencore-kit/wifi, SHA-256 pinned) + AMFIPass
 #   osxLOQ/VERSION, README.txt, SHA256SUMS
-# The Tahoe USB Builder copies the tarball's osxLOQ folder onto the stick's TAHOE partition.
+# osxLOQ Setup (tahoe-kit/make-tahoe-usb.sh --postinstall) copies the tarball's osxLOQ folder onto the stick's TAHOE partition.
 set -euo pipefail
 P=$(cd "$(dirname "$0")" && pwd); R=$(dirname "$P")
 die() { echo "✗ $*" >&2; exit 1; }

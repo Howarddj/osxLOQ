@@ -24,7 +24,8 @@ IO80211FamilyLegacy-v1.0.0.zip e681dcc76a2cd2cea4b0ad5f27a3c816055fde3cdccd890dd
 
 die() { echo "✗ $*" >&2; exit 1; }
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
-for t in curl unzip; do command -v $t >/dev/null || die "$t is missing (Arch: sudo pacman -S $t)"; done
+. "$HERE/../deps.sh"
+if [ -n "$(deps_missing curl unzip)" ]; then [ "$(id -u)" = 0 ] && DEPS_YES=1 need_tools curl unzip || die "curl and unzip are needed: $(deps_missing curl unzip | awk '{print $2}' | tr '\n' ' ')"; fi
 mkdir -p "$CACHE"
 while read -r f want url; do
     [ -n "$f" ] || continue

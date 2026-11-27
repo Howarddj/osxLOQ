@@ -1,14 +1,14 @@
 name: Linux apps
 
-# Builds the three Linux GUI apps (apps/build-apps.sh) on Ubuntu 22.04, so the binaries need only glibc 2.35 and run on
+# Builds osxLOQ Setup, the Linux GUI app (apps/build-apps.sh), on Ubuntu 22.04, so the binary needs only glibc 2.35 and run on
 # Arch and most current distros, then smoke-tests them (ci/test-apps.sh). Publishing a release whose tag starts with
-# apps-v (GitHub web UI or API) builds the apps from that tag and attaches them to the release.
+# apps-v (GitHub web UI or API) builds the app from that tag and attaches it to the release.
 on:
   push:
     branches: [main]
-    paths: ['apps/**', 'opencore-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', '.github/workflows/apps.yml']
+    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', '.github/workflows/apps.yml']
   pull_request:
-    paths: ['apps/**', 'opencore-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', '.github/workflows/apps.yml']
+    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', '.github/workflows/apps.yml']
   release:
     types: [published]
   workflow_dispatch:
@@ -58,13 +58,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           {
-            echo "Linux GUI apps, built on Ubuntu 22.04 (x86-64, glibc 2.35 or newer; runs on Arch)."
+            echo "osxLOQ Setup for Linux, built on Ubuntu 22.04 (x86-64, glibc 2.35 or newer: Arch, Debian/Ubuntu, Fedora, openSUSE, …)."
             echo
             echo "| App | Version | What |"
             echo "|---|---|---|"
-            echo "| oc7840hs-setup | $(apps/dist/oc7840hs-setup/oc7840hs-setup --version) | OpenCore kit for the 7840HS: SSDTs, kexts, config.plist; Realtek RTL8852BE Wi-Fi (AirPort_RTW89 0.7.1) |"
-            echo "| tahoe-usb-builder-arch | $(apps/dist/tahoe-usb-builder-arch/tahoe-usb-builder-arch --version) | macOS Tahoe installer USB, made on Arch |"
-            echo "| tahoe-usb-builder | $(apps/dist/tahoe-usb-builder/tahoe-usb-builder --version) | the same for other distros |"
+            echo "| osxloq-setup | $(apps/dist/osxloq-setup/osxloq-setup --version) | OpenCore EFI (ACPI, kexts, config.plist, Realtek Wi-Fi) and the macOS Tahoe installer USB, on any distribution |"
             echo
             echo "Unzip, then run \`./install.sh\` in the folder (no root). SHA-256:"
             echo '```'; cat apps/dist/SHA256SUMS; echo '```'

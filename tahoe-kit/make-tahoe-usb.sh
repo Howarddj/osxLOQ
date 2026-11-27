@@ -1,12 +1,15 @@
 #!/bin/bash
-# Build a bootable macOS Tahoe 26.6.2 installer USB for an OpenCore hackintosh — on Arch Linux.
+# Build a bootable macOS Tahoe 26.6.2 installer USB for an OpenCore hackintosh — on Linux (any distribution:
+# deps.sh installs the tools with pacman, apt, dnf or zypper, whichever /etc/os-release says this is).
 #
-#   sudo ./make-tahoe-usb.sh /dev/sdX [EFI] [version] [--postinstall osxLOQ-postinstall.tar.gz]
+#   sudo ./make-tahoe-usb.sh /dev/sdX [EFI] [version] [--postinstall osxLOQ-postinstall.tar.gz] [--ignore-efi-check]
 #
 #   /dev/sdX   the WHOLE USB stick (32 GB or bigger). EVERYTHING ON IT IS ERASED.
 #   EFI        your working OpenCore EFI folder (the one that contains OC/). Optional: if left out,
 #              the ESP is found with bootctl, then /efi, /boot, /boot/efi are checked for EFI/OC.
 #   version    default 26.6.2 (what nullarc is tested on). "26.6" = newest 26.6.x.
+#   The EFI must be ready to boot macOS on this laptop (check_efi.py: AMD patches with the right core count, Lilu,
+#   VirtualSMC, every enabled kext present). Prepare it with opencore-kit first; --ignore-efi-check skips that.
 #
 # The stick ends up with two partitions:
 #   1. OPENCORE (FAT32, 2 GB): a copy of your EFI/OC, OpenCore's EFI/BOOT/BOOTx64.efi,
@@ -15,14 +18,15 @@
 # Recovery on its own always installs the NEWEST Tahoe (26.7.x); the full package on partition 2 is
 # what lets you install exactly 26.6.2. Everything is downloaded from Apple or acidanthera.
 #
-# Needs (pacman): gptfdisk dosfstools exfatprogs parted curl python util-linux — offered if missing.
+# Needs: sgdisk, mkfs.vfat, mkfs.exfat, partprobe, curl, python3, lsblk, findmnt — offered if missing (deps.sh).
 set -euo pipefail
 # --postinstall FILE (or OSXLOQ_POSTINSTALL=FILE): the osxLOQ post-install bundle (CI artifact osxLOQ-postinstall-<commit>;
 # get-postinstall.sh fetches it). Its osxLOQ folder goes on the TAHOE partition: the "osxLOQ Post-Install" app, run in
 # the stick's recovery after the install and before the first boot, stages the GPU drivers and sets up Realtek Wi-Fi.
-PI=${OSXLOQ_POSTINSTALL:-}; _a=()
+PI=${OSXLOQ_POSTINSTALL:-}; IGNORE_EFI=${IGNORE_EFI_CHECK:-}; _a=()
 while [ $# -gt 0 ]; do
-    case "$1" in --postinstall) PI=${2:-}; shift ;; --postinstall=*) PI=${1#*=} ;; *) _a+=("$1") ;; esac; shift
+    case "$1" in --postinstall) PI=${2:-}; shift ;; --postinstall=*) PI=${1#*=} ;; --ignore-efi-check) IGNORE_EFI=1 ;;
+                 *) _a+=("$1") ;; esac; shift
 done
 set -- ${_a[@]+"${_a[@]}"}
 # Use the system's own libraries and Python: a terminal started from Steam, umu/Proton or a Flatpak
@@ -49,18 +53,9 @@ if [ -n "$PI" ]; then
     echo "✓ osxLOQ post-install bundle: $PI ($(du -h "$PI" | cut -f1))"
 fi
 
-# --- dependencies (pacman) -------------------------------------------------------------
-declare -A PKG=([python3]=python [sgdisk]=gptfdisk [mkfs.vfat]=dosfstools [mkfs.exfat]=exfatprogs
-                [partprobe]=parted [curl]=curl [lsblk]=util-linux [findmnt]=util-linux)
-missing=()
-for t in "${!PKG[@]}"; do command -v "$t" >/dev/null || missing+=("${PKG[$t]}"); done
-if [ ${#missing[@]} -gt 0 ]; then
-    mapfile -t missing < <(printf '%s\n' "${missing[@]}" | sort -u)
-    command -v pacman >/dev/null || die "missing: ${missing[*]} (and no pacman found)"
-    read -r -p "Install ${missing[*]} with pacman? [Y/n] " a
-    [[ "$a" =~ ^[Nn] ]] && die "cancelled"
-    pacman -S --needed --noconfirm "${missing[@]}"
-fi
+# --- dependencies (pacman, apt, dnf or zypper) ------------------------------------------------
+. "$HERE/deps.sh"
+need_tools python3 sgdisk mkfs.vfat mkfs.exfat partprobe curl lsblk findmnt || die "the tools above are needed"
 
 # --- find and check the OpenCore EFI folder --------------------------------------------------
 if [ -z "$EFI" ]; then
@@ -78,8 +73,13 @@ fi
 OC=$(ci "$EFI" OC)
 [ -n "$OC" ] && [ -n "$(ci "$OC" OpenCore.efi)" ] || die "$EFI/OC/OpenCore.efi not found — give the EFI folder that contains OC/"
 [ -n "$(ci "$OC" config.plist)" ] || die "$OC/config.plist not found"
+echo "== is $EFI ready to boot macOS on this laptop?"
+if python3 "$HERE/check_efi.py" "$EFI" | sed 's/^ok\t/  ✓ /; s/^warn\t/  ! /; s/^bad\t/  ✗ /'; [ "${PIPESTATUS[0]}" = 0 ]; then :
+elif [ -n "$IGNORE_EFI" ]; then echo "! building anyway (--ignore-efi-check): the stick may not start the installer"
+else die "this EFI can't boot the macOS installer on this laptop yet (✗ above). Run the OpenCore step first (osxLOQ Setup, or opencore-kit/install-into-efi.sh), or pass --ignore-efi-check"
+fi
 
-# The removable-media loader must be OpenCore's. On Arch the ESP's EFI/BOOT/BOOTX64.EFI is usually
+# The removable-media loader must be OpenCore's. On a Linux ESP, EFI/BOOT/BOOTX64.EFI is usually
 # systemd-boot, GRUB, rEFInd or Limine — in that case use the one from the official OpenCore release.
 BOOTDIR=$(ci "$EFI" BOOT); BOOTEFI=""
 [ -n "$BOOTDIR" ] && BOOTEFI=$(ci "$BOOTDIR" BOOTx64.efi)

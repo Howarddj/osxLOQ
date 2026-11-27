@@ -11,7 +11,7 @@ unset LD_LIBRARY_PATH LD_PRELOAD PYTHONHOME PYTHONPATH     # see make-tahoe-usb.
 REPO=${OSXLOQ_REPO:-Howarddj/osxLOQ}
 OUT=${1:-$HOME/Downloads}
 die() { echo "✗ $*" >&2; exit 1; }
-command -v gh >/dev/null || die "the GitHub CLI is not installed (Arch: sudo pacman -S github-cli; others: https://cli.github.com)"
+command -v gh >/dev/null || die "the GitHub CLI is not installed (https://cli.github.com; Arch: github-cli, Debian/Ubuntu/Fedora: gh)"
 gh auth status >/dev/null 2>&1 || die "gh is not logged in: run  gh auth login"
 read -r id sha < <(gh run list -R "$REPO" -w "macOS build + tests" -b main -s success -L 1 --json databaseId,headSha \
                      -q '.[0] | "\(.databaseId) \(.headSha)"') || true

@@ -12,8 +12,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 [ "$(id -u)" = 0 ] || { echo "✗ run with sudo"; exit 1; }
-command -v python3 >/dev/null || pacman -S --needed --noconfirm python
-command -v lspci >/dev/null || pacman -S --needed --noconfirm pciutils
+. "$HERE/deps.sh"; need_tools python3 lspci || exit 1      # any distro: pacman, apt, dnf or zypper
 
 EFI=""; ARGS=()
 for x in "$@"; do case "$x" in --*|[0-9]*|yes|no|auto) ARGS+=("$x") ;; *) [ -z "$EFI" ] && EFI=$x || ARGS+=("$x") ;; esac; done

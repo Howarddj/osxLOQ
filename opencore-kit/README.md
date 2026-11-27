@@ -75,7 +75,7 @@ Everything added only appears under macOS (`_OSI ("Darwin")`); Linux and Windows
   - AMD_Vanilla's `thread_invoke, thread_dispatch` time-panic patch stopped matching in macOS 26.4. It's replaced by the split pair from nullarc's tested Tahoe 26.6.2 config, including laobamac's 26.4+ variant.
   - Your own patches are kept.
 - **Kernel → Emulate and Quirks:** `DummyPowerManagement` and `ProvideCurrentCpuInfo` turned on.
-- **NVRAM and SecureBootModel:** nullarc's settings: the boot-args, `csr-active-config 7F080000`, both keys listed in NVRAM → Delete, and SecureBootModel `Disabled`. Skip these with `--no-nullarc`.
+- **NVRAM and SecureBootModel:** nullarc's settings: the boot-args, `csr-active-config 7F0A0000` (nullarc's 0x087F plus NullMoth's 0x0A43, which the combined driver package needs), both keys listed in NVRAM → Delete, and SecureBootModel `Disabled`. Skip these with `--no-nullarc`.
 - **Not touched:** Booter, UEFI and PlatformInfo. The script prints any settings there that differ from the tested reference, so you can fix them in ProperTree.
 
 ## After the first macOS boot

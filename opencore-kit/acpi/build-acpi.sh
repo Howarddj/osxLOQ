@@ -3,18 +3,14 @@
 #
 #   sudo ./build-acpi.sh            → writes ./out/*.aml (+ .dsl sources and report.txt)
 #
-# Needs the `acpica` package (iasl); offered via pacman if missing.
+# Needs iasl (acpica / acpica-tools); offered with your package manager if missing (deps.sh).
 # Nothing on the system is changed: the tables are only read from /sys/firmware/acpi/tables.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT="$HERE/out"; DUMP="$HERE/dump"
 
 [ "$(id -u)" = 0 ] || { echo "✗ run with sudo (ACPI tables are root-only)"; exit 1; }
-if ! command -v iasl >/dev/null; then
-    read -r -p "iasl is missing. Install acpica with pacman? [Y/n] " a
-    [[ "$a" =~ ^[Nn] ]] && exit 1
-    pacman -S --needed --noconfirm acpica
-fi
+. "$HERE/../deps.sh"; need_tools iasl || exit 1           # acpica / acpica-tools, by distro
 T=${ACPI_TABLES:-/sys/firmware/acpi/tables}   # override only for testing
 [ -r "$T/DSDT" ] || { echo "✗ $T/DSDT not readable — not booted in UEFI/ACPI mode?"; exit 1; }
 

@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Tahoe USB Builder
-Comment=Build a bootable macOS Tahoe installer USB for an OpenCore hackintosh
-Exec=tahoe-usb-builder
-Icon=tahoe-usb-builder
-Terminal=false
-Categories=System;Utility;

@@ -1,7 +1,7 @@
 #!/bin/bash
-# CI (Ubuntu, sudo): the Tahoe USB Builder's post-install step with the bundle the macOS job built.
+# CI (Ubuntu, sudo): tahoe-kit's post-install step (osxLOQ Setup's Build page) with the bundle the macOS job built.
 #   sudo ci/test-usb-postinstall.sh <repo root> <osxLOQ-postinstall.tar.gz>
-# For both kits: make-tahoe-usb.sh accepts and checks the bundle before erasing anything; put-postinstall.sh unpacks it
+# make-tahoe-usb.sh accepts and checks the bundle before erasing anything; put-postinstall.sh unpacks it
 # onto a real exFAT filesystem (loop image, like the stick's TAHOE partition) and verifies it; after unmount + mount the
 # files still match (SHA256SUMS, the app binary byte for byte with the bundle).
 set -uo pipefail
@@ -12,8 +12,8 @@ ok()  { N=$((N+1)); printf 'ok    %s\n' "$1"; return 0; }
 bad() { N=$((N+1)); FAILS=$((FAILS+1)); printf 'FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/      /'; return 0; }
 tar -xzf "$PI" -C "$T" osxLOQ/VERSION "osxLOQ/osxLOQ Post-Install.app/Contents/MacOS/osxLOQ Post-Install" && ok "bundle: $(cat "$T/osxLOQ/VERSION")"
 truncate -s 1G "$T/img"; mkfs.exfat -L TAHOE "$T/img" >/dev/null; mkdir "$T/mnt"
-for kit in kit-arch kit-generic; do
-    K="$R/apps/tahoe-usb-builder/$kit"
+for kit in tahoe-kit; do
+    K="$R/$kit"
     o=$(bash "$K/make-tahoe-usb.sh" /dev/nonexistent /tmp --postinstall "$PI" 2>&1)
     grep -q "✓ osxLOQ post-install bundle" <<<"$o" && ok "$kit: make-tahoe-usb.sh accepts the real bundle" || bad "$kit: bundle check" "$o"
     mount -o loop "$T/img" "$T/mnt" || { bad "$kit: mount the exFAT image"; continue; }

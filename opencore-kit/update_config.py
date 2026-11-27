@@ -14,7 +14,7 @@ Changes (a timestamped backup of config.plist is written first):
   Kernel -> Emulate DummyPowerManagement = true; Kernel -> Quirks ProvideCurrentCpuInfo = true
                     (both required by the AMD patches).
   NVRAM / Misc      nullarc's settings: boot-args + keepsyms=1 revpatch=cpuname,sbvmm amfi=0x80
-                    amfi_get_out_of_my_way=0x1 -amfipassbeta phxdebug=1, csr-active-config 7F080000,
+                    amfi_get_out_of_my_way=0x1 -amfipassbeta phxdebug=1, csr-active-config 7F0A0000 (nullarc 0x087F + NullMoth 0x0A43),
                     both in NVRAM -> Delete, SecureBootModel Disabled. Skip with --no-nullarc.
   Realtek Wi-Fi     (--realtek-wifi, auto = an rtw89 card on lspci, e.g. RTL8852BE 10ec:b852) AirPort_RTW89's own
                     config changes (wifi/rtw89_configure.py, vendored from its v0.7.1 installer): OwlyAirLinkBridge,
@@ -67,6 +67,7 @@ ORDER = [
 ]
 DISABLE = {"WhateverGreen.kext", "NootedRed.kext", "NootRX.kext"}
 CORES_RE = "Force cpuid_cores_per_package"
+KIT_SSDTS = {"SSDT-EC", "SSDT-USBX", "SSDT-CPUR", "SSDT-ALS0"}   # what acpi/gen_ssdts.py makes
 GUID = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
 
 # Settings from the tested reference (nullarc hardware/Sample.plist): reported, not changed.
@@ -201,6 +202,11 @@ def main():
     for f in amls:
         if f not in have:
             aadd.append({"Comment": f[:-4], "Enabled": True, "Path": f}); log.append(f"ACPI->Add: + {f}")
+    # the SSDTs this kit compiles (acpi/gen_ssdts.py) must load: a config that already lists one switched off
+    # (OpenCore's Sample.plist lists SSDT-EC.aml disabled) gets it switched on, now that the file is there
+    for e in aadd:
+        if e.get("Path") in amls and e.get("Path")[:-4] in KIT_SSDTS and not e.get("Enabled"):
+            e["Enabled"] = True; log.append(f"ACPI->Add: switched on {e.get('Path')}")
     for e in aadd:
         if e.get("Path") not in amls and e.get("Enabled"):
             e["Enabled"] = False; log.append(f"ACPI->Add: disabled {e.get('Path')} (file missing)")
@@ -238,13 +244,13 @@ def main():
         add = [x for x in ("keepsyms=1", "revpatch=cpuname,sbvmm", "amfi=0x80", "amfi_get_out_of_my_way=0x1",
                            "-amfipassbeta", "phxdebug=1") if x not in args]
         g["boot-args"] = " ".join(args + add)
-        g["csr-active-config"] = bytes.fromhex("7F080000")
+        g["csr-active-config"] = bytes.fromhex("7F0A0000")   # 0x0A7F: nullarc + NullMoth (DESIGN.md)
         d = cfg["NVRAM"].setdefault("Delete", {}).setdefault(GUID, [])
         for k in ("boot-args", "csr-active-config"):
             if k not in d:
                 d.append(k)
         cfg.setdefault("Misc", {}).setdefault("Security", {})["SecureBootModel"] = "Disabled"
-        log.append(f"NVRAM: boot-args = {g['boot-args']}; csr-active-config = 7F080000; SecureBootModel = Disabled")
+        log.append(f"NVRAM: boot-args = {g['boot-args']}; csr-active-config = 7F0A0000; SecureBootModel = Disabled")
 
     # --- Realtek Wi-Fi: AirPort_RTW89's own config logic, last, so its Kernel -> Add order wins over the rebuild
     # above and its boot-arg is not pushed around by the nullarc boot-args (a second run then changes nothing)

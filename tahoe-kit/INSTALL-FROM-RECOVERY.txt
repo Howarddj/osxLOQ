@@ -36,7 +36,7 @@ Steps 4-5 below use the 26.6.2 package on the stick instead.
 6. The laptop reboots several times. Each time, choose "macOS Installer" in OpenCore.
    The install is finished when OpenCore lists "Macintosh HD" and no "macOS Installer" any more.
 
-   If the stick has an osxLOQ folder on TAHOE (the USB Builder adds it when given the osxLOQ
+   If the stick has an osxLOQ folder on TAHOE (osxLOQ Setup adds it when given the osxLOQ
    post-install bundle), do NOT start Macintosh HD yet:
 
    6a. Choose the recovery entry ("macOS Base System") on the stick once more.
@@ -62,8 +62,8 @@ Steps 4-5 below use the 26.6.2 package on the stick instead.
    System Settings → General → Software Update → (i) → turn off "Install macOS updates".
    If the post-install ran: prime-select query  shows both GPUs.
 
-8. Afterwards: the USB Builder never changed your internal ESP (the post-install app only adds
+8. Afterwards: building the stick never changed your internal ESP (the post-install app only adds
    the Wi-Fi kexts there, if needed), so PhxBringup is still enabled there.
    To boot without the USB, use the OpenCore you already have on the internal ESP.
-   Dual-booting with Arch: do NOT overwrite the internal EFI/BOOT/BOOTX64.EFI or EFI/systemd.
+   Dual-booting with Linux: do NOT overwrite the internal EFI/BOOT/BOOTX64.EFI or EFI/systemd.
    Add a separate OpenCore boot entry (see README.md), then follow the nullarc kit README.

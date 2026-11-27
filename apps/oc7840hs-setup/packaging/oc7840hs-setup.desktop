@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=OpenCore Setup (7840HS)
-Comment=Build SSDTs and install kexts into the OpenCore EFI for macOS Tahoe on the Ryzen 7 7840HS
-Exec=oc7840hs-setup
-Icon=oc7840hs-setup
-Terminal=false
-Categories=System;Utility;

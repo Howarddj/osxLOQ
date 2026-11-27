@@ -101,23 +101,30 @@ It stops if a patch doesn't apply, a test fails, or a built binary is missing a 
 (AppKit, universal), `postinstall.sh` (the engine; also runs from Terminal), the first-boot files, the driver payload,
 the Wi-Fi kexts and SHA256SUMS. CI builds it on every push (artifact `osxLOQ-postinstall-<commit>`) and tests it
 (`ci/test-postinstall.sh`: config parity with the Python + ocvalidate, the recovery stage on fake volumes, every
-first-boot path, the window; `ci/test-usb-postinstall.sh`: onto a real exFAT stick image). The Tahoe USB Builder puts it
+first-boot path, the window; `ci/test-usb-postinstall.sh`: onto a real exFAT stick image). osxLOQ Setup puts it
 on the stick (`--postinstall FILE`, or the Build page; `get-postinstall.sh` downloads the newest build with `gh`), and
 INSTALL-FROM-RECOVERY.txt step 6 says when to run it.
 
-## Linux apps (`apps/`)
+## osxLOQ Setup, the Linux app (`apps/`)
 
-Three single-file GUI apps for the Linux side of the laptop, built by `apps/build-apps.sh`. The `Linux apps` workflow
-builds and smoke-tests them on every change, and attaches them to any published release tagged `apps-v…` (see Releases):
+One window for the Linux side, on any distribution with pacman, apt, dnf or zypper (`/etc/os-release` decides; missing
+tools are installed for you). It replaces OpenCore Setup and the two Tahoe USB Builders.
 
-| App | Version | What it does |
-|---|---|---|
-| `oc7840hs-setup` | 1.2.0 | the OpenCore kit (`opencore-kit/`) behind a window: system check, SSDTs, kexts and config.plist, including the Realtek RTL8852BE Wi-Fi option |
-| `tahoe-usb-builder-arch` | 1.2.0 | builds the macOS Tahoe 26.6.2 installer USB on Arch, optionally with the osxLOQ Post-Install app |
-| `tahoe-usb-builder` | 1.2.0 | the same for other distros |
+| Steps | Kit it drives |
+|---|---|
+| **This laptop**: 1 System check, 2 ACPI tables, 3 OpenCore (kexts, SSDTs, config.plist, Realtek Wi-Fi; EFI backup first) | `opencore-kit/` |
+| **Installer USB**: 4 macOS version, 5 Stick EFI, 6 USB stick, 7 Build (optionally with the osxLOQ Post-Install app) | `tahoe-kit/` |
 
-Each zip installs for your user with `./install.sh`. The binaries need glibc 2.35 or newer. They follow the desktop's light/dark mode, accent colour, fonts and GTK or KDE colour theme, live
-(`apps/common/systheme.py`; tested by `ci/test-theme.py`).
+Step 5 checks that the EFI the stick will copy can boot macOS on this laptop (`tahoe-kit/check_efi.py`: AMD patches
+with your core count, Lilu, VirtualSMC, every enabled kext present; ✗ blocks the build, warnings cover what the drivers
+need later). The kits keep working on their own from a terminal (`opencore-kit/install-into-efi.sh`,
+`tahoe-kit/make-tahoe-usb.sh`); `deps.sh`, identical in both, handles the tools for every distribution.
+
+`apps/build-apps.sh` builds `osxloq-setup.zip` (`./install.sh` inside installs it for your user, no root). The *Linux
+apps* workflow builds and tests it on every change (`ci/test-apps.sh`: the zip, the window, the unpacked kits, the EFI
+check, `deps.sh` on seven distributions; `ci/test-theme.py`: light/dark/accent/KDE/GTK, live) and attaches it to any
+published release tagged `apps-v…`. Needs glibc 2.35 or newer. The window follows the desktop's light/dark mode, accent
+colour, fonts and GTK or KDE colour theme (`apps/common/systheme.py`).
 
 ## Continuous integration (GitHub's Macs)
 

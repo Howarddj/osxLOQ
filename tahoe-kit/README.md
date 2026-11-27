@@ -1,6 +1,6 @@
-# macOS Tahoe 26.6.2 installer USB, made on Arch Linux
+# macOS Tahoe 26.6.2 installer USB, made on Linux
 
-Run this on your laptop under Arch. It downloads everything straight from Apple and from acidanthera's official OpenCore releases, then builds one USB stick that:
+Run this on your laptop under Linux (Arch, Debian/Ubuntu, Fedora, openSUSE and their relatives). It downloads everything straight from Apple and from acidanthera's official OpenCore releases, then builds one USB stick that:
 
 - **boots** through a copy of your OpenCore `EFI/OC` into Apple's Tahoe recovery, and
 - **installs exactly 26.6.2** (the version nullarc is tested on) from Apple's full installer package stored on the stick. Recovery's own "Reinstall macOS" button would install the newest Tahoe (26.7.x) instead.
@@ -9,8 +9,9 @@ Run this on your laptop under Arch. It downloads everything straight from Apple 
 
 - A USB stick of **32 GB or more**. It gets erased.
 - About **20 GB of downloads**: roughly 1 GB of recovery image plus about 17 GB of full installer. Both go straight onto the stick.
-- These packages: `gptfdisk dosfstools exfatprogs parted curl python util-linux`. The script offers to install any that are missing with `pacman -S --needed`.
-- Your ESP mounted. Arch normally mounts it at `/efi`, `/boot` or `/boot/efi`.
+- Tools: sgdisk, mkfs.vfat, mkfs.exfat, partprobe, curl, python3. The script offers to install any that are missing with your distribution's package manager (pacman, apt, dnf or zypper; `deps.sh` picks it from `/etc/os-release`).
+- An OpenCore EFI that boots macOS on this laptop: prepare it with `opencore-kit` (or osxLOQ Setup) first. `check_efi.py` checks it before anything is erased (AMD patches with your core count, Lilu, VirtualSMC, every enabled kext present); `--ignore-efi-check` overrides.
+- Your ESP mounted (usually `/efi`, `/boot` or `/boot/efi`).
 
 ## Steps
 
@@ -41,7 +42,7 @@ Then follow **INSTALL-FROM-RECOVERY.txt**. A copy goes on both partitions of the
 
 ## systemd-boot, GRUB, rEFInd or Limine on your ESP
 
-On Arch, the ESP's fallback loader `EFI/BOOT/BOOTX64.EFI` is usually your Linux boot manager, not OpenCore. The stick needs OpenCore's own loader there. The script detects systemd-boot, GRUB, shim, rEFInd, Limine and Windows Boot Manager. When it finds one of them, it downloads the matching official `OpenCore-x.y.z-RELEASE.zip` and takes `X64/EFI/BOOT/BOOTx64.efi` from it.
+On most Linux installs, the ESP's fallback loader `EFI/BOOT/BOOTX64.EFI` is usually your Linux boot manager, not OpenCore. The stick needs OpenCore's own loader there. The script detects systemd-boot, GRUB, shim, rEFInd, Limine and Windows Boot Manager. When it finds one of them, it downloads the matching official `OpenCore-x.y.z-RELEASE.zip` and takes `X64/EFI/BOOT/BOOTx64.efi` from it.
 
 "Matching" means the version in the `opencore-version` NVRAM variable, which exists if Linux was booted through OpenCore. Otherwise it uses the latest OpenCore release. Only `EFI/OC` and that loader go onto the stick, never `EFI/systemd`, `EFI/Linux` or anything else on your ESP. Your ESP is only read.
 
@@ -60,7 +61,7 @@ On Arch, the ESP's fallback loader `EFI/BOOT/BOOTX64.EFI` is usually your Linux 
 
 ## Note for a dual-boot laptop
 
-If you later copy the stick's `EFI` onto the internal ESP, copy **only `EFI/OC`**. Leave `EFI/BOOT/BOOTX64.EFI` and `EFI/systemd` alone, or Arch may stop booting. Add OpenCore as its own UEFI boot entry instead:
+If you later copy the stick's `EFI` onto the internal ESP, copy **only `EFI/OC`**. Leave `EFI/BOOT/BOOTX64.EFI` and `EFI/systemd` alone, or Linux may stop booting. Add OpenCore as its own UEFI boot entry instead:
 
 ```sh
 sudo efibootmgr --create --disk /dev/nvme0n1 --part 1 --label OpenCore --loader '\EFI\OC\OpenCore.efi'

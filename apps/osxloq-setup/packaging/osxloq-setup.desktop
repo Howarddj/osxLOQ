@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=osxLOQ Setup
+Comment=macOS Tahoe on the Ryzen 7 7840HS laptop: OpenCore EFI, ACPI tables and the installer USB
+Exec=osxloq-setup
+Icon=osxloq-setup
+Terminal=false
+Categories=System;Utility;
+Keywords=OpenCore;hackintosh;macOS;Tahoe;USB;installer;EFI;

@@ -1,49 +1,82 @@
 #!/bin/bash
-# CI: smoke-test the three packaged Linux apps from apps/build-apps.sh.
+# CI: smoke-test osxLOQ Setup (apps/build-apps.sh) and the pieces it shares with the kits.
 #   ci/test-apps.sh <repo root>       (needs xvfb-run; ImageMagick's import for screenshots, optional)
-# For each zip: unpacks, --version, --check-python with a Steam-style LD_LIBRARY_PATH set (the programs the app starts
-# must not see its bundled libraries: the pyexpat/XML_GetCurrentByteIndex64 bug), starts the window under Xvfb and
-# checks that it stays up, and compares the kit it unpacked into the data folder with the kit in the repo.
+#  - the zip: unpacks, --version, --check-python with a Steam-style LD_LIBRARY_PATH (the bundled libraries must not
+#    reach the programs it starts), the window stays up under Xvfb, the kits it unpacks equal opencore-kit/ and tahoe-kit/
+#  - --check-efi: an EFI the OpenCore kit prepared passes; OpenCore's Sample.plist (an EFI that only boots Linux) fails
+#  - deps.sh: the package manager and package names for Arch, CachyOS, Debian, Ubuntu, Pop!_OS, Fedora, openSUSE;
+#    the copies in opencore-kit/ and tahoe-kit/ are identical
 set -uo pipefail
-R=$(cd "${1:-.}" && pwd); D=$R/apps/dist
+R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.0.0
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-FAILS=0; N=0
-ok()  { N=$((N+1)); printf 'ok    %s\n' "$1"; return 0; }
-bad() { N=$((N+1)); FAILS=$((FAILS+1)); printf 'FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/      /'; return 0; }
-mkdir -p "$T/shim" "$R/apps/dist/screens"
-cat > "$T/shim/python3" <<'EOF'
-#!/bin/sh
-echo "child LD_LIBRARY_PATH='${LD_LIBRARY_PATH:-}'" >&2
-exec /usr/bin/python3 "$@"
-EOF
-chmod 755 "$T/shim/python3"
+FAILS=0; NN=0
+ok()  { NN=$((NN+1)); printf 'ok    %s\n' "$1"; return 0; }
+bad() { NN=$((NN+1)); FAILS=$((FAILS+1)); printf 'FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/      /'; return 0; }
+mkdir -p "$T/shim" "$D/screens"
+printf '#!/bin/sh\necho "child LD_LIBRARY_PATH='"'"'${LD_LIBRARY_PATH:-}'"'"'" >&2\nexec /usr/bin/python3 "$@"\n' > "$T/shim/python3"; chmod 755 "$T/shim/python3"
 
-# name  version  kit-in-repo  data-subdir
-while read -r name ver kit sub; do
-    echo "== $name"
-    [ -f "$D/$name.zip" ] || { bad "$name.zip exists"; continue; }
-    (cd "$T" && unzip -qo "$D/$name.zip") || { bad "$name.zip unpacks"; continue; }
-    B="$T/$name/$name"
-    for f in "$name" install.sh icon.png README.md "$name.desktop"; do [ -e "$T/$name/$f" ] || bad "$name.zip has $f"; done
-    v=$("$B" --version 2>&1 | head -1 | tr ' ' -); [ "$v" = "$ver" ] && ok "$name --version: $v" || bad "$name --version" "got '$v', want '$ver'"
-    o=$(PATH="$T/shim:$PATH" LD_LIBRARY_PATH=/opt/steam/runtime/lib "$B" --check-python 2>&1); rc=$?
-    { [ $rc = 0 ] && grep -q "python3 OK" <<<"$o" && grep -q "child LD_LIBRARY_PATH=''" <<<"$o"; } \
-        && ok "$name: system python3 reads plists, sees no bundled LD_LIBRARY_PATH" || bad "$name --check-python (exit $rc)" "$o"
-    X="$T/data-$name"
-    XDG_DATA_HOME="$X" xvfb-run -a -s "-screen 0 1280x860x24" bash -c "
-        '$B' > '$T/$name.log' 2>&1 & P=\$!
-        sleep 8
-        command -v import >/dev/null && import -window root '$R/apps/dist/screens/$name.png' 2>/dev/null
-        kill -0 \$P 2>/dev/null && echo alive > '$T/$name.alive'
-        kill \$P 2>/dev/null; wait \$P 2>/dev/null; true"
-    [ -f "$T/$name.alive" ] && ok "$name: window up for 8 s under Xvfb" || bad "$name: window up for 8 s" "$(tail -15 "$T/$name.log")"
-    k=$(ls -d "$X/$sub"/* 2>/dev/null | head -1)
-    if [ -n "$k" ] && diff -rq -x __pycache__ "$R/$kit" "$k" > "$T/kd" 2>&1; then ok "$name: unpacked kit = $kit"
-    else bad "$name: unpacked kit = $kit" "${k:-no kit folder in $X/$sub}; $(head -5 "$T/kd" 2>/dev/null)"; fi
-done <<EOF
-oc7840hs-setup 1.2.0 opencore-kit opencore-7840hs
-tahoe-usb-builder-arch 1.2.0-arch apps/tahoe-usb-builder/kit-arch tahoe-usb-builder
-tahoe-usb-builder 1.2.0-generic apps/tahoe-usb-builder/kit-generic tahoe-usb-builder
+echo "== $N"
+[ -f "$D/$N.zip" ] || { echo "no $D/$N.zip: run apps/build-apps.sh"; exit 1; }
+(cd "$T" && unzip -qo "$D/$N.zip") || { echo "zip does not unpack"; exit 1; }
+B="$T/$N/$N"
+miss=""; for f in "$N" install.sh icon.png README.md "$N.desktop"; do [ -e "$T/$N/$f" ] || miss="$miss $f"; done
+[ -z "$miss" ] && ok "zip has the app, install.sh, icon, README, .desktop" || bad "zip lacks:$miss"
+v=$("$B" --version 2>&1 | head -1); [ "$v" = "$VER" ] && ok "--version: $v" || bad "--version" "got '$v', want '$VER'"
+o=$(PATH="$T/shim:$PATH" LD_LIBRARY_PATH=/opt/steam/runtime/lib "$B" --check-python 2>&1); rc=$?
+{ [ $rc = 0 ] && grep -q "python3 OK" <<<"$o" && grep -q "child LD_LIBRARY_PATH=''" <<<"$o"; } \
+    && ok "system python3 reads plists and sees no bundled LD_LIBRARY_PATH" || bad "--check-python (exit $rc)" "$o"
+X="$T/data"
+XDG_DATA_HOME="$X" xvfb-run -a -s "-screen 0 1280x860x24" bash -c "
+    '$B' > '$T/app.log' 2>&1 & P=\$!
+    sleep 8
+    command -v import >/dev/null && import -window root '$D/screens/$N.png' 2>/dev/null
+    kill -0 \$P 2>/dev/null && echo alive > '$T/alive'
+    kill \$P 2>/dev/null; wait \$P 2>/dev/null; true"
+[ -f "$T/alive" ] && ok "window up for 8 s under Xvfb" || bad "window up for 8 s" "$(tail -15 "$T/app.log")"
+K="$X/osxloq-setup/kit-$VER"
+for pair in "opencore:opencore-kit" "tahoe:tahoe-kit"; do
+    sub=${pair%%:*}; repo=${pair#*:}
+    diff -rq -x __pycache__ -x cache -x kexts -x out "$R/$repo" "$K/$sub" > "$T/kd" 2>&1 \
+        && ok "unpacked kit/$sub = $repo/" || bad "unpacked kit/$sub = $repo/" "$(head -5 "$T/kd")"
+done
+[ -x "$K/opencore/install-into-efi.sh" ] && [ -x "$K/tahoe/make-tahoe-usb.sh" ] && ok "kit scripts executable" || bad "kit scripts executable"
+
+echo "== --check-efi"
+OCZ=${OC_CACHE:-$T}/OpenCore-1.0.8-RELEASE.zip
+[ -f "$OCZ" ] || curl -fsSL --retry 3 -o "$OCZ" https://github.com/acidanthera/OpenCorePkg/releases/download/1.0.8/OpenCore-1.0.8-RELEASE.zip
+unzip -qo "$OCZ" Docs/Sample.plist -d "$T/oc"
+printf 'vendor_id\t: AuthenticAMD\ncpu cores\t: 8\n' > "$T/cpuinfo"
+for e in good sample; do mkdir -p "$T/$e/EFI/OC/Kexts" "$T/$e/EFI/OC/ACPI"; : > "$T/$e/EFI/OC/OpenCore.efi"; cp "$T/oc/Docs/Sample.plist" "$T/$e/EFI/OC/config.plist"; done
+cp -R "$R"/opencore-kit/EFI-additions/OC/Kexts/* "$T/good/EFI/OC/Kexts/"; : > "$T/good/EFI/OC/ACPI/SSDT-EC.aml"
+python3 "$R/opencore-kit/update_config.py" "$T/good/EFI" --cores 8 --realtek-wifi no --intel-wifi no > "$T/uc.log" 2>&1 || bad "update_config.py on the test EFI" "$(tail "$T/uc.log")"
+grep -q "switched on SSDT-EC.aml" "$T/uc.log" && ok "update_config switches on SSDT-EC.aml that Sample.plist lists disabled" || bad "SSDT-EC switched on" "$(grep -i acpi "$T/uc.log")"
+o=$(CHECK_EFI_CPUINFO="$T/cpuinfo" XDG_DATA_HOME="$X" "$B" --check-efi "$T/good/EFI" 2>&1); rc=$?
+[ $rc = 0 ] && ! grep -q "^✗" <<<"$o" && ok "--check-efi: the kit-prepared EFI is ready" || bad "--check-efi good (exit $rc)" "$o"
+o=$(CHECK_EFI_CPUINFO="$T/cpuinfo" XDG_DATA_HOME="$X" "$B" --check-efi "$T/sample/EFI" 2>&1); rc=$?
+[ $rc = 1 ] && grep -q "no AMD_Vanilla kernel patches" <<<"$o" && grep -q "missing from OC/Kexts" <<<"$o" \
+    && ok "--check-efi: an EFI without the AMD patches and kexts is refused" || bad "--check-efi sample (exit $rc)" "$o"
+o=$(CHECK_EFI_CPUINFO="$T/cpuinfo" python3 "$R/tahoe-kit/check_efi.py" "$T/good/EFI" --cores 16 2>&1); rc=$?
+[ $rc = 1 ] && grep -q "this CPU has 16" <<<"$o" && ok "check_efi.py: a wrong core count is refused" || bad "core count mismatch" "$o"
+
+echo "== deps.sh"
+cmp -s "$R/opencore-kit/deps.sh" "$R/tahoe-kit/deps.sh" && ok "opencore-kit/deps.sh = tahoe-kit/deps.sh" || bad "the two deps.sh differ"
+mkdir -p "$T/pm"; for p in pacman apt-get dnf zypper; do printf '#!/bin/sh\n' > "$T/pm/$p"; chmod 755 "$T/pm/$p"; done
+while IFS='|' read -r osr want pkgs; do
+    printf '%b\n' "$osr" > "$T/osr"
+    pm=$(PATH="$T/pm:/usr/bin:/bin" DEPS_OS_RELEASE="$T/osr" bash "$R/tahoe-kit/deps.sh" --pm)
+    got=$(for t in python3 iasl sgdisk pkexec mkfs.exfat; do bash -c ". '$R/tahoe-kit/deps.sh'; deps_pkg $pm $t"; done | tr '\n' ' ')
+    [ "$pm" = "$want" ] && [ "$got" = "$pkgs " ] && ok "$(head -1 "$T/osr"): $pm, $pkgs" || bad "$(head -1 "$T/osr")" "got $pm: $got; want $want: $pkgs"
+done <<'EOF'
+ID=arch|pacman|python acpica gptfdisk polkit exfatprogs
+ID=cachyos\nID_LIKE=arch|pacman|python acpica gptfdisk polkit exfatprogs
+ID=debian|apt|python3 acpica-tools gdisk pkexec exfatprogs
+ID=ubuntu\nID_LIKE=debian|apt|python3 acpica-tools gdisk pkexec exfatprogs
+ID=pop\nID_LIKE="ubuntu debian"|apt|python3 acpica-tools gdisk pkexec exfatprogs
+ID=fedora|dnf|python3 acpica-tools gdisk polkit exfatprogs
+ID="opensuse-tumbleweed"\nID_LIKE="opensuse suse"|zypper|python3 acpica gptfdisk polkit exfatprogs
 EOF
-echo "== apps: $((N-FAILS))/$N passed"
+o=$(PATH="$T/pm:/usr/bin:/bin" bash "$R/tahoe-kit/deps.sh" --missing python3 no-such-tool-xyz); [ "$o" = "no-such-tool-xyz no-such-tool-xyz" ] \
+    && ok "--missing lists only what is not installed" || bad "--missing" "$o"
+
+echo "== apps: $((NN-FAILS))/$NN passed"
 [ $FAILS = 0 ]

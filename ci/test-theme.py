@@ -6,7 +6,7 @@ kdeglobals and a GTK theme's gtk.css are written to a scratch HOME. Scenarios:
   GNOME light, default accent | GNOME dark + purple accent (portal) | KDE Breeze Dark (kdeglobals) | a GTK 3 theme's
   colours (gtk.css @define-color) | live: light -> dark + green accent while the window is open (portal SettingChanged)
 Checks: detection, text contrast of every role, and after the live switch no Tk widget or tag keeps a colour of the
-old palette and the ttk styles carry the new one. Both apps (oc7840hs-setup, tahoe-usb-builder) for each scenario.
+old palette and the ttk styles carry the new one. osxLOQ Setup, on two of its pages, for each scenario.
 """
 import os, shutil, subprocess, sys, tempfile, time
 
@@ -58,8 +58,10 @@ for f in ("gdbus", "gsettings"):
     os.chmod(os.path.join(BIN, f), 0o755)
 os.environ.update(PATH=BIN + ":" + os.environ["PATH"], HOME=HOME, XDG_CONFIG_HOME=os.path.join(HOME, ".config"),
                   XDG_DATA_HOME=os.path.join(HOME, ".local", "share"), XDG_DATA_DIRS="/nonexistent",
-                  TAHOE_VARIANT="arch", XDG_CURRENT_DESKTOP="GNOME",
-                  TAHOE_KIT_DIR=os.path.join(R, "apps", "tahoe-usb-builder", "kit-arch"))
+                  XDG_CURRENT_DESKTOP="GNOME", OSXLOQ_KIT_DIR=os.path.join(T, "kits"))
+os.makedirs(os.path.join(T, "kits"))
+os.symlink(os.path.join(R, "opencore-kit"), os.path.join(T, "kits", "opencore"))
+os.symlink(os.path.join(R, "tahoe-kit"), os.path.join(T, "kits", "tahoe"))
 os.environ.pop("GTK_THEME", None)
 
 
@@ -69,12 +71,12 @@ def state(scheme, accent="-", theme="Adwaita"):
     time.sleep(0.05)
 
 
-sys.path[:0] = [os.path.join(R, "apps", "common"), os.path.join(R, "apps", "oc7840hs-setup"),
-                os.path.join(R, "apps", "tahoe-usb-builder")]
+sys.path[:0] = [os.path.join(R, "apps", "common"), os.path.join(R, "apps", "osxloq-setup")]
 import systheme  # noqa: E402
 import tkinter as tk  # noqa: E402
-import oc7840hs_setup, tahoe_usb_app  # noqa: E402
-APPS = [("oc7840hs-setup", oc7840hs_setup.App), ("tahoe-usb-builder", tahoe_usb_app.App)]
+import osxloq_setup  # noqa: E402
+# (name, class, page): the one app, on a "this laptop" page and on the installer-USB build page
+APPS = [("osxloq-setup-opencore", osxloq_setup.App, "opencore"), ("osxloq-setup-build", osxloq_setup.App, "build")]
 
 
 def contrasts(c, label):
@@ -144,8 +146,8 @@ def scenario(label, desk="GNOME", page=None):
     if not (a["kde"] or a["gtk"]):     # the built-in Adwaita-like palettes aim higher than a third-party theme must
         ok(systheme.contrast(c["fg"], c["bg"]) >= 7 and systheme.contrast(c["logfg"], c["logbg"]) >= 7,
            f"{label}: built-in palette text at 7:1 or better")
-    for name, cls in APPS:
-        app = open_app(cls, page)
+    for name, cls, pg in APPS:
+        app = open_app(cls, page or pg)
         ok(str(app.cget("bg")).lower() == c["bg"], f"{label}: {name} window background = palette bg")
         ok(app.theme.dark == a["dark"], f"{label}: {name} sees {'dark' if a['dark'] else 'light'}")
         shot(f"{name}-{label.replace(' ', '-').lower()}")
@@ -220,9 +222,9 @@ ok(a["gtk"] and a["dark"] and c["bg"] == "#2e3440" and c["sel"] == "#88c0d0",
 # --- live switch while open
 print("== live: light -> dark, green accent, while the window is open")
 os.environ["XDG_CURRENT_DESKTOP"] = "GNOME"
-for name, cls in APPS:
+for name, cls, pg in APPS:
     state(2, "-", "Adwaita")
-    app = open_app(cls, "install" if name == "oc7840hs-setup" else None)
+    app = open_app(cls, pg)
     old = dict(app.theme.c)
     pump(app, 1.0)
     state(1, "0.227,0.580,0.290")

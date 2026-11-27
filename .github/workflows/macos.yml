@@ -135,7 +135,7 @@ jobs:
           retention-days: 14
 
   usb-postinstall:
-    # the Tahoe USB Builder (Linux) puts the post-install bundle onto the stick's exFAT TAHOE partition
+    # osxLOQ Setup's USB step (tahoe-kit, Linux) puts the post-install bundle onto the stick's exFAT TAHOE partition
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
