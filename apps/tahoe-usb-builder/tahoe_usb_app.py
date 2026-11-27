@@ -500,9 +500,11 @@ class App(tk.Tk):
         ttk.Entry(pr, textvariable=self.pi_var).pack(side="left", fill="x", expand=True, padx=8)
         ttk.Button(pr, text="Choose…", command=self.choose_postinstall).pack(side="left")
         ttk.Button(pr, text="Get from GitHub", command=self.get_postinstall).pack(side="left", padx=(6, 0))
-        ttk.Label(card, text="Optional. Puts the osxLOQ Post-Install app on the stick: run in recovery after the install, it "
-                  "stages the 780M + RTX 4060 drivers for the first boot and sets up the Realtek Wi-Fi.",
-                  style="Mute.TLabel", wraplength=760, justify="left").pack(anchor="w", pady=(4, 0))
+        hint = ttk.Label(card, text="Optional. Puts the osxLOQ Post-Install app on the stick: run in recovery after the install, "
+                         "it stages the 780M + RTX 4060 drivers for the first boot and sets up the Realtek Wi-Fi.",
+                         style="Mute.TLabel", justify="left")
+        hint.pack(anchor="w", fill="x", pady=(4, 0))
+        card.bind("<Configure>", lambda e: hint.configure(wraplength=max(200, e.width - 40)), add="+")
         self.pi_var.trace_add("write", lambda *a: self.refresh_summary())
         row = ttk.Frame(card, style="Panel.TFrame"); row.pack(fill="x", pady=(12, 0))
         self.btn_build = ttk.Button(row, text="Erase stick and build", style="Danger.TButton", command=self.build)
@@ -517,8 +519,8 @@ class App(tk.Tk):
         self.detail = ttk.Label(pc, text="", style="Mute.TLabel"); self.detail.pack(anchor="w")
         self.stages = ttk.Frame(pc, style="Panel.TFrame"); self.stages.pack(fill="x", pady=(8, 0))
         self.stage_lbls = {}
-        for key, txt in (("check", "Check"), ("part", "Partition"), ("efi", "Copy OpenCore"), ("rec", "Recovery"),
-                         ("pkg", "Full installer"), ("osx", "osxLOQ app"), ("done", "Done")):
+        for key, txt in (("check", "Check"), ("part", "Partition"), ("efi", "OpenCore"), ("rec", "Recovery"),
+                         ("pkg", "Installer"), ("osx", "osxLOQ app"), ("done", "Done")):
             l = tk.Label(self.stages, text="○ " + txt, bg=self.c["panel"], fg=self.c["mute"], font=self.f["base"])
             l.pack(side="left", padx=(0, 16)); self.stage_lbls[key] = l
 
