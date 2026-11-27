@@ -87,8 +87,8 @@ It stops if a patch doesn't apply, a test fails, or a built binary is missing a 
 
 ## Linux apps (`apps/`)
 
-Three single-file GUI apps for the Linux side of the laptop, built by `apps/build-apps.sh` and published as releases
-(tags `apps-v*`; the `Linux apps` workflow builds and smoke-tests them on every change):
+Three single-file GUI apps for the Linux side of the laptop, built by `apps/build-apps.sh`. The `Linux apps` workflow
+builds and smoke-tests them on every change, and attaches them to any published release tagged `apps-v…` (see Releases):
 
 | App | Version | What it does |
 |---|---|---|
