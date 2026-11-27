@@ -33,14 +33,37 @@ Steps 4-5 below use the 26.6.2 package on the stick instead.
    If startosinstall refuses, open the installer's window instead:
    "/Volumes/Macintosh HD/Applications/Install macOS Tahoe.app/Contents/MacOS/InstallAssistant_springboard"
 
-6. The laptop reboots several times. Each time, choose "macOS Installer" in OpenCore
-   (later "Macintosh HD"). Keep booting from the USB until setup finishes.
+6. The laptop reboots several times. Each time, choose "macOS Installer" in OpenCore.
+   The install is finished when OpenCore lists "Macintosh HD" and no "macOS Installer" any more.
+
+   If the stick has an osxLOQ folder on TAHOE (the USB Builder adds it when given the osxLOQ
+   post-install bundle), do NOT start Macintosh HD yet:
+
+   6a. Choose the recovery entry ("macOS Base System") on the stick once more.
+   6b. Utilities → Terminal, then start the app:
+         "/Volumes/TAHOE/osxLOQ/osxLOQ Post-Install.app/Contents/MacOS/osxLOQ Post-Install" &
+       (without the window: bash /Volumes/TAHOE/osxLOQ/postinstall.sh)
+   6c. Check what it found (Macintosh HD 26.6.2 "ready", your internal OpenCore, the Wi-Fi
+       card), then click "Prepare first boot". It stages the Radeon 780M + RTX 4060 drivers to
+       install themselves at the first boot and, if your RTL8852BE is not set up in the
+       internal OpenCore yet, adds AirPort_RTW89 there (with a dated config.plist backup).
+   6d. Click Restart. In the firmware boot menu choose your INTERNAL OpenCore, then
+       Macintosh HD. (The stick's OpenCore keeps PhxBringup off; the driver install waits for
+       a boot with it on.)
+   6e. The first boot installs the drivers before the login window and restarts once by
+       itself, within a few minutes. Wait for that restart, then go through Setup Assistant.
+       A notice at the first login says how it went (log: /var/log/osxloq-firstboot.log).
+
+   Without the osxLOQ folder: choose "Macintosh HD" and keep booting from the USB until setup
+   finishes, then install the drivers by hand (install-combined.sh).
 
 7. After first login, check the version is 26.6.2:   sw_vers
    Turn off automatic updates so it stays on 26.6.x:
    System Settings → General → Software Update → (i) → turn off "Install macOS updates".
+   If the post-install ran: prime-select query  shows both GPUs.
 
-8. Afterwards: your internal ESP was never changed, so PhxBringup is still enabled there.
+8. Afterwards: the USB Builder never changed your internal ESP (the post-install app only adds
+   the Wi-Fi kexts there, if needed), so PhxBringup is still enabled there.
    To boot without the USB, use the OpenCore you already have on the internal ESP.
    Dual-booting with Arch: do NOT overwrite the internal EFI/BOOT/BOOTX64.EFI or EFI/systemd.
    Add a separate OpenCore boot entry (see README.md), then follow the nullarc kit README.

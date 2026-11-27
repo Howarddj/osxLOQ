@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build a bootable macOS Tahoe 26.6.2 installer USB for an OpenCore hackintosh — on Arch Linux.
 #
-#   sudo ./make-tahoe-usb.sh /dev/sdX [EFI] [version]
+#   sudo ./make-tahoe-usb.sh /dev/sdX [EFI] [version] [--postinstall osxLOQ-postinstall.tar.gz]
 #
 #   /dev/sdX   the WHOLE USB stick (32 GB or bigger). EVERYTHING ON IT IS ERASED.
 #   EFI        your working OpenCore EFI folder (the one that contains OC/). Optional: if left out,
@@ -17,6 +17,14 @@
 #
 # Needs (pacman): gptfdisk dosfstools exfatprogs parted curl python util-linux — offered if missing.
 set -euo pipefail
+# --postinstall FILE (or OSXLOQ_POSTINSTALL=FILE): the osxLOQ post-install bundle (CI artifact osxLOQ-postinstall-<commit>;
+# get-postinstall.sh fetches it). Its osxLOQ folder goes on the TAHOE partition: the "osxLOQ Post-Install" app, run in
+# the stick's recovery after the install and before the first boot, stages the GPU drivers and sets up Realtek Wi-Fi.
+PI=${OSXLOQ_POSTINSTALL:-}; _a=()
+while [ $# -gt 0 ]; do
+    case "$1" in --postinstall) PI=${2:-}; shift ;; --postinstall=*) PI=${1#*=} ;; *) _a+=("$1") ;; esac; shift
+done
+set -- ${_a[@]+"${_a[@]}"}
 # Use the system's own libraries and Python: a terminal started from Steam, umu/Proton or a Flatpak
 # leaves these pointing at older bundled copies, which breaks python3 (pyexpat/plistlib) and others.
 unset LD_LIBRARY_PATH LD_PRELOAD PYTHONHOME PYTHONPATH
@@ -31,6 +39,15 @@ die() { echo "✗ $*" >&2; exit 1; }
 ci() { find "$1" -maxdepth 1 -iname "$2" -print -quit 2>/dev/null; }   # case-insensitive lookup (FAT is)
 [ -n "$DEV" ] || { sed -n '2,19p' "$0"; exit 1; }
 [ "$(id -u)" = 0 ] || die "run with sudo"
+if [ -n "$PI" ]; then
+    [ -f "$PI" ] || die "--postinstall: $PI not found"
+    pil=$(tar -tzf "$PI" 2>/dev/null) || die "--postinstall: $PI is not a .tar.gz"
+    for f in osxLOQ/postinstall.sh osxLOQ/payload.tar.gz osxLOQ/wifi-kexts.tar.gz osxLOQ/SHA256SUMS \
+             "osxLOQ/osxLOQ Post-Install.app/Contents/MacOS/osxLOQ Post-Install" osxLOQ/firstboot/firstboot.sh; do
+        grep -qxF "$f" <<<"$pil" || die "--postinstall: $PI has no $f (use the osxLOQ-postinstall.tar.gz from the osxLOQ build)"
+    done
+    echo "✓ osxLOQ post-install bundle: $PI ($(du -h "$PI" | cut -f1))"
+fi
 
 # --- dependencies (pacman) -------------------------------------------------------------
 declare -A PKG=([python3]=python [sgdisk]=gptfdisk [mkfs.vfat]=dosfstools [mkfs.exfat]=exfatprogs
@@ -168,8 +185,13 @@ ls "$M1/com.apple.recovery.boot"/*.dmg >/dev/null || die "recovery download fail
 echo "== downloading the full macOS Tahoe $VER installer (~17 GB) to the stick"
 python3 "$HERE/fetch_tahoe.py" --version "$VER" --out "$M2"
 cp "$HERE/INSTALL-FROM-RECOVERY.txt" "$M1/"; cp "$HERE/INSTALL-FROM-RECOVERY.txt" "$M2/"
+if [ -n "$PI" ]; then
+    echo "== osxLOQ post-install app -> TAHOE/osxLOQ"
+    bash "$HERE/put-postinstall.sh" "$PI" "$M2" || die "the osxLOQ post-install app could not be put on the stick"
+fi
 
 sync
 echo
 echo "✓ Done. $DEV: OPENCORE (EFI + recovery) and TAHOE ($(head -1 "$M2/InstallAssistant.txt"))."
 echo "  Boot the laptop from the USB, pick the recovery entry in OpenCore, then follow INSTALL-FROM-RECOVERY.txt."
+[ -z "$PI" ] || echo "  After the install, before the first boot: run TAHOE/osxLOQ/osxLOQ Post-Install from the stick's recovery (step 6)."

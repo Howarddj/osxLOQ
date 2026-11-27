@@ -134,6 +134,22 @@ jobs:
           path: realtek-wifi.log
           retention-days: 14
 
+  usb-postinstall:
+    # the Tahoe USB Builder (Linux) puts the post-install bundle onto the stick's exFAT TAHOE partition
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: osxLOQ-postinstall-${{ github.sha }}
+          path: pi
+      - name: exFAT tools
+        run: sudo apt-get install -y -qq exfatprogs >/dev/null
+      - name: Bundle onto an exFAT stick image (both kits)
+        run: sudo ci/test-usb-postinstall.sh . pi/postinstall/dist/osxLOQ-postinstall.tar.gz
+
   intel:
     needs: build
     runs-on: macos-15-intel

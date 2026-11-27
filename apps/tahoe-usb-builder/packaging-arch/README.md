@@ -31,6 +31,16 @@ About 20 GB is downloaded, straight from Apple. If a download is interrupted, it
 The kit is unpacked to `~/.local/share/tahoe-usb-builder/` and refreshed whenever the app's bundled copy changes. Source: `apps/tahoe-usb-builder/` in github.com/Howarddj/osxLOQ (`apps/build-apps.sh` rebuilds it). It's built for x86-64 and needs glibc 2.35 or newer.
 
 
+
+## osxLOQ Post-Install on the stick (optional)
+
+On the Build page, *osxLOQ post-install* takes the bundle `osxLOQ-postinstall.tar.gz` from the osxLOQ build (*Get from
+GitHub* downloads the newest one with `gh`, which must be logged in; or download the artifact `osxLOQ-postinstall-<commit>`
+from the repository's Actions tab). It goes on the stick's TAHOE partition as `osxLOQ/`. After macOS has installed, and
+before its first boot, run *osxLOQ Post-Install* from the stick's recovery (INSTALL-FROM-RECOVERY.txt, step 6): it stages
+the Radeon 780M + RTX 4060 drivers to install themselves at the first boot and sets up the Realtek Wi-Fi in your internal
+OpenCore. From a terminal: `sudo ./make-tahoe-usb.sh /dev/sdX [EFI] 26.6.2 --postinstall ~/Downloads/osxLOQ-postinstall.tar.gz`.
+
 ## Appearance
 
 The window follows your desktop: light or dark mode, the accent colour, and your fonts, and it switches live when you

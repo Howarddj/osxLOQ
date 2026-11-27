@@ -20,7 +20,7 @@ import systheme  # noqa: E402
 from tkinter import ttk, filedialog, messagebox
 
 VARIANT = os.environ.get("TAHOE_VARIANT", "generic")   # entry scripts set this before import
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 MIN_SIZE = 28_000_000_000
 TOOLS = ["python3", "sgdisk", "mkfs.vfat", "mkfs.exfat", "partprobe", "curl", "lsblk", "findmnt", "pkexec"]
 PKG = {  # tool -> package per package manager
@@ -102,6 +102,13 @@ def run(cmd, timeout=15):
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=child_env()).stdout
     except Exception:
         return ""
+
+
+def newest_postinstall():
+    """The newest osxLOQ post-install bundle in ~/Downloads (get-postinstall.sh saves it there), or ''."""
+    _, home = user_info()
+    c = glob.glob(os.path.join(home, "Downloads", "osxLOQ-postinstall*.tar.gz"))
+    return max(c, key=os.path.getmtime) if c else ""
 
 
 def as_root(cmd):
@@ -226,6 +233,7 @@ class App(tk.Tk):
         self.pm = pkg_manager()
         self.ver_var = tk.StringVar(value="26.6.2")
         self.efi_var = tk.StringVar()
+        self.pi_var = tk.StringVar(value=newest_postinstall())
         self.dev_var = tk.StringVar()
         self._style()
         self._build()
@@ -487,6 +495,15 @@ class App(tk.Tk):
         card = self.card(f)
         self.summary = tk.Label(card, text="", bg=self.c["panel"], anchor="w", justify="left", font=self.f["base"])
         self.summary.pack(fill="x")
+        pr = ttk.Frame(card, style="Panel.TFrame"); pr.pack(fill="x", pady=(12, 0))
+        ttk.Label(pr, text="osxLOQ post-install", style="Panel.TLabel").pack(side="left")
+        ttk.Entry(pr, textvariable=self.pi_var).pack(side="left", fill="x", expand=True, padx=8)
+        ttk.Button(pr, text="Choose…", command=self.choose_postinstall).pack(side="left")
+        ttk.Button(pr, text="Get from GitHub", command=self.get_postinstall).pack(side="left", padx=(6, 0))
+        ttk.Label(card, text="Optional. Puts the osxLOQ Post-Install app on the stick: run in recovery after the install, it "
+                  "stages the 780M + RTX 4060 drivers for the first boot and sets up the Realtek Wi-Fi.",
+                  style="Mute.TLabel", wraplength=760, justify="left").pack(anchor="w", pady=(4, 0))
+        self.pi_var.trace_add("write", lambda *a: self.refresh_summary())
         row = ttk.Frame(card, style="Panel.TFrame"); row.pack(fill="x", pady=(12, 0))
         self.btn_build = ttk.Button(row, text="Erase stick and build", style="Danger.TButton", command=self.build)
         self.btn_build.pack(side="left")
@@ -501,7 +518,7 @@ class App(tk.Tk):
         self.stages = ttk.Frame(pc, style="Panel.TFrame"); self.stages.pack(fill="x", pady=(8, 0))
         self.stage_lbls = {}
         for key, txt in (("check", "Check"), ("part", "Partition"), ("efi", "Copy OpenCore"), ("rec", "Recovery"),
-                         ("pkg", "Full installer"), ("done", "Done")):
+                         ("pkg", "Full installer"), ("osx", "osxLOQ app"), ("done", "Done")):
             l = tk.Label(self.stages, text="○ " + txt, bg=self.c["panel"], fg=self.c["mute"], font=self.f["base"])
             l.pack(side="left", padx=(0, 16)); self.stage_lbls[key] = l
 
@@ -510,7 +527,8 @@ class App(tk.Tk):
         efi = self.efi_var.get().strip() or ("auto-detect" if VARIANT == "arch" else "— not set")
         lines = [f"macOS:       Tahoe {self.ver_var.get()}",
                  f"OpenCore:  {efi}",
-                 "USB stick:  " + (f"{d['path']}{' — ' + d['model'] if d['model'] != '—' else ''}, {d['size']/1e9:.1f} GB" if d else "— not selected")]
+                 "USB stick:  " + (f"{d['path']}{' — ' + d['model'] if d['model'] != '—' else ''}, {d['size']/1e9:.1f} GB" if d else "— not selected"),
+                 "Post-install: " + (os.path.basename(self.pi_var.get().strip()) if self.pi_var.get().strip() else "— none (the stick works without it)")]
         self.summary.configure(text="\n".join(lines))
         problems = []
         if self.missing:
@@ -519,6 +537,9 @@ class App(tk.Tk):
             problems.append("EFI folder")
         if not d:
             problems.append("USB stick")
+        pi = self.pi_var.get().strip()
+        if pi and not os.path.isfile(pi):
+            problems.append("post-install file not found")
         self.btn_build.state(["disabled"] if problems or self.busy else ["!disabled"])
         self.needed.configure(text=("Still needed: " + ", ".join(problems)) if problems and not self.busy else "")
 
@@ -530,6 +551,8 @@ class App(tk.Tk):
             return
         efi = self.efi_var.get().strip()
         cmd = ["bash", os.path.join(self.kit, "make-tahoe-usb.sh"), d["path"], efi, self.ver_var.get().strip() or "26.6.2"]
+        if self.pi_var.get().strip():
+            cmd += ["--postinstall", os.path.abspath(self.pi_var.get().strip())]
         if have("systemd-inhibit") and subprocess.run(["systemd-inhibit", "--list"], capture_output=True, env=child_env()).returncode == 0:
             # keep the laptop awake during the ~20 GB of downloads (only if logind is reachable)
             cmd = ["systemd-inhibit", "--what=sleep:idle", "--who=Tahoe USB Builder", "--why=Writing the macOS installer USB"] + cmd
@@ -589,6 +612,8 @@ class App(tk.Tk):
         elif s.startswith("== downloading Apple's Tahoe recovery"):
             self.set_stage("rec"); self.stage.configure(text="Downloading Apple's recovery image (~1 GB)")
             self.bar.stop(); self.bar.configure(mode="determinate", value=0)
+        elif s.startswith("== osxLOQ post-install app"):
+            self.set_stage("osx"); self.stage.configure(text="Copying the osxLOQ Post-Install app to the stick")
         elif s.startswith("== downloading the full"):
             t = s[3:].replace(" to the stick", ""); self.set_stage("pkg"); self.stage.configure(text=t[:1].upper() + t[1:])
             self.bar.stop(); self.bar.configure(mode="determinate", value=0)
@@ -619,6 +644,24 @@ class App(tk.Tk):
             last = next((l for l in reversed(self.capture) if l.strip().startswith("✗")), "")
             self.detail.configure(text=last.strip())
         self.refresh_disks(); self.refresh_summary()
+
+    def choose_postinstall(self):
+        _, home = user_info()
+        f = filedialog.askopenfilename(title="Choose osxLOQ-postinstall.tar.gz", initialdir=os.path.join(home, "Downloads"),
+                                       filetypes=[("osxLOQ post-install", "*.tar.gz"), ("All files", "*")])
+        if f:
+            self.pi_var.set(f)
+
+    def get_postinstall(self):
+        """Fetch the newest CI build with gh (get-postinstall.sh), into ~/Downloads."""
+        _, home = user_info()
+        self.capture = []
+        def done():
+            path = next((l.strip() for l in reversed(self.capture) if l.strip().endswith(".tar.gz")), "")
+            if self.last_rc == 0 and os.path.isfile(path):
+                self.pi_var.set(path)
+        self.run_steps("Downloading the osxLOQ post-install bundle",
+                       [["bash", os.path.join(self.kit, "get-postinstall.sh"), os.path.join(home, "Downloads")]], done=done)
 
     def show_steps(self):
         p = os.path.join(self.kit, "INSTALL-FROM-RECOVERY.txt")

@@ -42,8 +42,8 @@ while read -r name ver kit sub; do
     else bad "$name: unpacked kit = $kit" "${k:-no kit folder in $X/$sub}; $(head -5 "$T/kd" 2>/dev/null)"; fi
 done <<EOF
 oc7840hs-setup 1.2.0 opencore-kit opencore-7840hs
-tahoe-usb-builder-arch 1.1.0-arch apps/tahoe-usb-builder/kit-arch tahoe-usb-builder
-tahoe-usb-builder 1.1.0-generic apps/tahoe-usb-builder/kit-generic tahoe-usb-builder
+tahoe-usb-builder-arch 1.2.0-arch apps/tahoe-usb-builder/kit-arch tahoe-usb-builder
+tahoe-usb-builder 1.2.0-generic apps/tahoe-usb-builder/kit-generic tahoe-usb-builder
 EOF
 echo "== apps: $((N-FAILS))/$N passed"
 [ $FAILS = 0 ]

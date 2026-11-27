@@ -85,6 +85,26 @@ It stops if a patch doesn't apply, a test fails, or a built binary is missing a 
 | nullarc's boot script, normal vs combined mode (allow list, ready marker) | ✓ |
 | Installer checks: healthy laptop, NVIDIA hidden by BIOS, tampered payload | ✓ |
 
+## Post-install app for the USB stick (`postinstall/`)
+
+**osxLOQ Post-Install.app** runs in the Tahoe USB stick's recovery after macOS has installed and before its first boot:
+
+1. It finds the finished Tahoe install and its Data volume, and stages this package's GPU drivers there with a one-shot
+   LaunchDaemon. On the first boot through your internal OpenCore (PhxBringup on) the daemon runs `install-combined.sh`
+   before the login window, removes itself and restarts once; a notice at the first login reports the result.
+   (Those installers need the running system: recovery cannot build the new system's kernel collection.)
+2. If the laptop has a Realtek rtw89 card (RTL8852BE) and the internal OpenCore lacks AirPort_RTW89, it copies the Wi-Fi
+   kexts there and makes the driver's own config.plist changes (a native port of its `configure.py`; recovery has no
+   Python), keeping a dated backup.
+
+`postinstall/build-postinstall.sh` (on a Mac, after `build-combined.sh`) makes `osxLOQ-postinstall.tar.gz`: the app
+(AppKit, universal), `postinstall.sh` (the engine; also runs from Terminal), the first-boot files, the driver payload,
+the Wi-Fi kexts and SHA256SUMS. CI builds it on every push (artifact `osxLOQ-postinstall-<commit>`) and tests it
+(`ci/test-postinstall.sh`: config parity with the Python + ocvalidate, the recovery stage on fake volumes, every
+first-boot path, the window; `ci/test-usb-postinstall.sh`: onto a real exFAT stick image). The Tahoe USB Builder puts it
+on the stick (`--postinstall FILE`, or the Build page; `get-postinstall.sh` downloads the newest build with `gh`), and
+INSTALL-FROM-RECOVERY.txt step 6 says when to run it.
+
 ## Linux apps (`apps/`)
 
 Three single-file GUI apps for the Linux side of the laptop, built by `apps/build-apps.sh`. The `Linux apps` workflow
@@ -93,8 +113,8 @@ builds and smoke-tests them on every change, and attaches them to any published 
 | App | Version | What it does |
 |---|---|---|
 | `oc7840hs-setup` | 1.2.0 | the OpenCore kit (`opencore-kit/`) behind a window: system check, SSDTs, kexts and config.plist, including the Realtek RTL8852BE Wi-Fi option |
-| `tahoe-usb-builder-arch` | 1.1.0 | builds the macOS Tahoe 26.6.2 installer USB on Arch |
-| `tahoe-usb-builder` | 1.1.0 | the same for other distros |
+| `tahoe-usb-builder-arch` | 1.2.0 | builds the macOS Tahoe 26.6.2 installer USB on Arch, optionally with the osxLOQ Post-Install app |
+| `tahoe-usb-builder` | 1.2.0 | the same for other distros |
 
 Each zip installs for your user with `./install.sh`. The binaries need glibc 2.35 or newer. They follow the desktop's light/dark mode, accent colour, fonts and GTK or KDE colour theme, live
 (`apps/common/systheme.py`; tested by `ci/test-theme.py`).
