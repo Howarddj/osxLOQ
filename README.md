@@ -85,6 +85,19 @@ It stops if a patch doesn't apply, a test fails, or a built binary is missing a 
 | nullarc's boot script, normal vs combined mode (allow list, ready marker) | ✓ |
 | Installer checks: healthy laptop, NVIDIA hidden by BIOS, tampered payload | ✓ |
 
+## Linux apps (`apps/`)
+
+Three single-file GUI apps for the Linux side of the laptop, built by `apps/build-apps.sh` and published as releases
+(tags `apps-v*`; the `Linux apps` workflow builds and smoke-tests them on every change):
+
+| App | Version | What it does |
+|---|---|---|
+| `oc7840hs-setup` | 1.1.0 | the OpenCore kit (`opencore-kit/`) behind a window: system check, SSDTs, kexts and config.plist, including the Realtek RTL8852BE Wi-Fi option |
+| `tahoe-usb-builder-arch` | 1.0.1 | builds the macOS Tahoe 26.6.2 installer USB on Arch |
+| `tahoe-usb-builder` | 1.0.1 | the same for other distros |
+
+Each zip installs for your user with `./install.sh`. The binaries need glibc 2.35 or newer.
+
 ## Continuous integration (GitHub's Macs)
 
 `.github/workflows/macos.yml` runs on every push. **macos-26** (Tahoe, Apple silicon) builds everything with Apple's

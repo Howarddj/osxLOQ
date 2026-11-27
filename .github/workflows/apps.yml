@@ -1,0 +1,68 @@
+name: Linux apps
+
+# Builds the three Linux GUI apps (apps/build-apps.sh) on Ubuntu 22.04, so the binaries need only glibc 2.35 and run on
+# Arch and most current distros, then smoke-tests them (ci/test-apps.sh). A tag apps-v* publishes them as a release.
+on:
+  push:
+    branches: [main]
+    paths: ['apps/**', 'opencore-kit/**', 'ci/test-apps.sh', '.github/workflows/apps.yml']
+    tags: ['apps-v*']
+  pull_request:
+    paths: ['apps/**', 'opencore-kit/**', 'ci/test-apps.sh', '.github/workflows/apps.yml']
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  apps:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      contents: write   # the release on apps-v* tags
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-tk python3-venv xvfb imagemagick zip unzip >/dev/null
+          python3 --version; ldd --version | head -1
+
+      - name: Build
+        run: apps/build-apps.sh 2>&1 | tee build-apps.log
+
+      - name: Smoke test
+        run: ci/test-apps.sh . 2>&1 | tee test-apps.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-apps-${{ github.sha }}
+          path: |
+            apps/dist/*.zip
+            apps/dist/SHA256SUMS
+            apps/dist/screens/
+            *.log
+          retention-days: 30
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/apps-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Linux GUI apps, built on Ubuntu 22.04 (x86-64, glibc 2.35 or newer; runs on Arch)."
+            echo
+            echo "| App | Version | What |"
+            echo "|---|---|---|"
+            echo "| oc7840hs-setup | $(apps/dist/oc7840hs-setup/oc7840hs-setup --version) | OpenCore kit for the 7840HS: SSDTs, kexts, config.plist; Realtek RTL8852BE Wi-Fi (AirPort_RTW89 0.7.1) |"
+            echo "| tahoe-usb-builder-arch | $(apps/dist/tahoe-usb-builder-arch/tahoe-usb-builder-arch --version) | macOS Tahoe installer USB, made on Arch |"
+            echo "| tahoe-usb-builder | $(apps/dist/tahoe-usb-builder/tahoe-usb-builder --version) | the same for other distros |"
+            echo
+            echo "Unzip, then run \`./install.sh\` in the folder (no root). SHA-256:"
+            echo '```'; cat apps/dist/SHA256SUMS; echo '```'
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" apps/dist/*.zip apps/dist/SHA256SUMS \
+            --title "Linux apps ${GITHUB_REF_NAME#apps-v}" --notes-file notes.md

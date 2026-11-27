@@ -53,4 +53,6 @@ done
 [ -f "$OUT/AirPort_RTW89.kext/Contents/PlugIns/AirPortRTW89Front.kext/Contents/MacOS/AirPortRTW89Front" ] \
     || die "AirPort_RTW89.kext lacks its AirPortRTW89Front plugin"
 cp "$HERE/LICENSE-AirPort_RTW89" "$OUT/"
+# run as root from install-into-efi.sh (sudo/pkexec): give the cache back to the user whose kit folder this is
+[ -n "${SUDO_USER:-}" ] && [ "$(id -u)" = 0 ] && chown -R "$SUDO_USER": "$CACHE" "$OUT" 2>/dev/null || true
 echo "✓ staged in $OUT: $(cd "$OUT" && ls -d *.kext | tr '\n' ' ')"

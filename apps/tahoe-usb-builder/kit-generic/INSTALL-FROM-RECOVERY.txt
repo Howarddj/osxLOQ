@@ -1,0 +1,45 @@
+Installing macOS Tahoe 26.6.2 from this USB
+==========================================
+
+The USB stick has two partitions:
+  OPENCORE  your OpenCore EFI plus Apple's Tahoe recovery (boots the laptop)
+  TAHOE     InstallAssistant.pkg, the full 26.6.2 installer
+
+The "Reinstall macOS Tahoe" button in recovery downloads the NEWEST Tahoe (26.7.x).
+Steps 4-5 below use the 26.6.2 package on the stick instead.
+
+1. Plug in the stick, open the laptop's boot menu (often F12, F9 or Esc), and choose the USB stick
+   (UEFI). In the OpenCore picker, choose the "macOS Base System" / recovery entry.
+   Boot is verbose (-v) and nullarc's PhxBringup is switched off on this stick, so the screen
+   uses the plain firmware framebuffer.
+
+2. Wi-Fi isn't needed: the full installer is already on the stick.
+
+3. Disk Utility → View → Show All Devices. Erase the partition (or disk) you want macOS on as
+   APFS, GUID Partition Map, named:  Macintosh HD
+   (If Linux/Windows share this disk, erase ONLY the partition set aside for macOS.)
+   Quit Disk Utility.
+
+4. Utilities → Terminal, then run:
+
+   installer -pkg /Volumes/TAHOE/InstallAssistant.pkg -target "/Volumes/Macintosh HD"
+
+   That puts "Install macOS Tahoe.app" (26.6.2) on Macintosh HD. It takes a few minutes.
+
+5. Start the install:
+
+   "/Volumes/Macintosh HD/Applications/Install macOS Tahoe.app/Contents/Resources/startosinstall" --agreetolicense --volume "/Volumes/Macintosh HD"
+
+   If startosinstall refuses, open the installer's window instead:
+   "/Volumes/Macintosh HD/Applications/Install macOS Tahoe.app/Contents/MacOS/InstallAssistant_springboard"
+
+6. The laptop reboots several times. Each time, choose "macOS Installer" in OpenCore
+   (later "Macintosh HD"). Keep booting from the USB until setup finishes.
+
+7. After first login, check the version is 26.6.2:   sw_vers
+   Turn off automatic updates so it stays on 26.6.x:
+   System Settings → General → Software Update → (i) → turn off "Install macOS updates".
+
+8. Afterwards: copy the stick's EFI to the internal disk's EFI partition if you want to boot
+   without the USB. Re-enable PhxBringup there (your internal EFI was never changed),
+   then follow the nullarc kit README.
