@@ -6,9 +6,9 @@ name: Linux apps
 on:
   push:
     branches: [main]
-    paths: ['apps/**', 'opencore-kit/**', 'ci/test-apps.sh', '.github/workflows/apps.yml']
+    paths: ['apps/**', 'opencore-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', '.github/workflows/apps.yml']
   pull_request:
-    paths: ['apps/**', 'opencore-kit/**', 'ci/test-apps.sh', '.github/workflows/apps.yml']
+    paths: ['apps/**', 'opencore-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', '.github/workflows/apps.yml']
   release:
     types: [published]
   workflow_dispatch:
@@ -37,6 +37,9 @@ jobs:
 
       - name: Smoke test
         run: ci/test-apps.sh . 2>&1 | tee test-apps.log
+
+      - name: System appearance (light/dark, accent, KDE and GTK themes, live switch)
+        run: xvfb-run -a -s "-screen 0 1280x860x24" python3 ci/test-theme.py . apps/dist/screens/theme 2>&1 | tee test-theme.log
 
       - uses: actions/upload-artifact@v4
         if: always()

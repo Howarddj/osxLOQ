@@ -92,11 +92,12 @@ builds and smoke-tests them on every change, and attaches them to any published 
 
 | App | Version | What it does |
 |---|---|---|
-| `oc7840hs-setup` | 1.1.0 | the OpenCore kit (`opencore-kit/`) behind a window: system check, SSDTs, kexts and config.plist, including the Realtek RTL8852BE Wi-Fi option |
-| `tahoe-usb-builder-arch` | 1.0.1 | builds the macOS Tahoe 26.6.2 installer USB on Arch |
-| `tahoe-usb-builder` | 1.0.1 | the same for other distros |
+| `oc7840hs-setup` | 1.2.0 | the OpenCore kit (`opencore-kit/`) behind a window: system check, SSDTs, kexts and config.plist, including the Realtek RTL8852BE Wi-Fi option |
+| `tahoe-usb-builder-arch` | 1.1.0 | builds the macOS Tahoe 26.6.2 installer USB on Arch |
+| `tahoe-usb-builder` | 1.1.0 | the same for other distros |
 
-Each zip installs for your user with `./install.sh`. The binaries need glibc 2.35 or newer.
+Each zip installs for your user with `./install.sh`. The binaries need glibc 2.35 or newer. They follow the desktop's light/dark mode, accent colour, fonts and GTK or KDE colour theme, live
+(`apps/common/systheme.py`; tested by `ci/test-theme.py`).
 
 ## Continuous integration (GitHub's Macs)
 

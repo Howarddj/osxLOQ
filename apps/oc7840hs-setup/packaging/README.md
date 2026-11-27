@@ -21,7 +21,15 @@ You can also run it in place with `./oc7840hs-setup`. **Run it as your normal us
    - *Install into EFI* backs up the whole EFI to `~/EFI-backup-<date>.tar.gz`, copies the kexts and SSDTs, and updates `config.plist`.
 4. **Restore backup.** Lists the backups and puts any one back, replacing the current `OC/` folder.
 
-The kit is unpacked to `~/.local/share/opencore-7840hs/kit-1.1.0/` and refreshed whenever the app's bundled copy changes. Your compiled SSDTs (`acpi/out/`) and the Wi-Fi downloads (`wifi/cache/`) stay there between runs.
+The kit is unpacked to `~/.local/share/opencore-7840hs/kit-1.2.0/` and refreshed whenever the app's bundled copy changes. Your compiled SSDTs (`acpi/out/`) and the Wi-Fi downloads (`wifi/cache/`) stay there between runs.
+
+
+## Appearance
+
+The window follows your desktop: light or dark mode, the accent colour, and your fonts, and it switches live when you
+change them in Settings. It reads them from the desktop portal (GNOME, KDE Plasma and most others), GNOME's settings,
+KDE's colour scheme (Breeze, Breeze Dark or any other, with its own colours) and, for a third-party GTK theme, that theme's
+colours. `oc7840hs-setup --appearance` prints what it found.
 
 ## Notes
 

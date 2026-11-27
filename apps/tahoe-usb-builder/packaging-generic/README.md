@@ -30,6 +30,14 @@ About 20 GB is downloaded, straight from Apple. If a download is interrupted, it
 
 The kit is unpacked to `~/.local/share/tahoe-usb-builder/` and refreshed whenever the app's bundled copy changes. Source: `apps/tahoe-usb-builder/` in github.com/Howarddj/osxLOQ (`apps/build-apps.sh` rebuilds it). It's built for x86-64 and needs glibc 2.35 or newer.
 
+
+## Appearance
+
+The window follows your desktop: light or dark mode, the accent colour, and your fonts, and it switches live when you
+change them in Settings. It reads them from the desktop portal (GNOME, KDE Plasma and most others), GNOME's settings,
+KDE's colour scheme (Breeze, Breeze Dark or any other, with its own colours) and, for a third-party GTK theme, that theme's
+colours. `tahoe-usb-builder --appearance` prints what it found.
+
 ## If "Load list from Apple" fails with `undefined symbol: XML_GetCurrentByteIndex64`
 
 Fixed in 1.0.1. Before that, the programs the app started inherited the app's own bundled libraries (PyInstaller points

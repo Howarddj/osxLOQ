@@ -7,3 +7,4 @@ opencore-kit/acpi/out/
 apps/.venv/
 apps/build/
 apps/dist/
+__pycache__/

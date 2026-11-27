@@ -35,6 +35,7 @@ build() {   # name entry.py kitdir icon
     echo "== $name"
     "$V/bin/pyinstaller" --noconfirm --clean --log-level WARN --onefile --windowed --name "$name" \
         --distpath "$WORK/bin" --workpath "$WORK/$name" --specpath "$WORK/$name" \
+        --paths "$A/common" --hidden-import systheme \
         --add-data "$kit:kit" --add-data "$icon:." "$entry"
 }
 package() { # name packaging-dir icon

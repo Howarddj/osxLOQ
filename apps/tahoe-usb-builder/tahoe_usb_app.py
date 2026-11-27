@@ -13,10 +13,14 @@ when the ESP holds systemd-boot/GRUB) and "generic" (apt/dnf/zypper/pacman, EFI 
 """
 import glob, json, os, pwd, queue, re, shutil, subprocess, sys, threading, time
 import tkinter as tk
+# shared with the other apps: follow the desktop's light/dark mode, accent colour, GTK/KDE theme and fonts
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "common"))
+import systheme  # noqa: E402
+
 from tkinter import ttk, filedialog, messagebox
 
 VARIANT = os.environ.get("TAHOE_VARIANT", "generic")   # entry scripts set this before import
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 MIN_SIZE = 28_000_000_000
 TOOLS = ["python3", "sgdisk", "mkfs.vfat", "mkfs.exfat", "partprobe", "curl", "lsblk", "findmnt", "pkexec"]
 PKG = {  # tool -> package per package manager
@@ -225,6 +229,7 @@ class App(tk.Tk):
         self.dev_var = tk.StringVar()
         self._style()
         self._build()
+        self.theme.follow()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.after(80, self._pump)
         self.after(150, self.refresh_tools)
@@ -241,33 +246,16 @@ class App(tk.Tk):
         self.tk.call("tk", "scaling", 1.333 * self.k)
 
     def _style(self):
-        s = ttk.Style(self); s.theme_use("clam")
-        self.c = c = dict(bg="#f6f7f9", panel="#ffffff", side="#1f2329", sidefg="#c9ced6", sel="#2f6fed",
-                          fg="#1d2128", mute="#5d6673", ok="#1f8a4c", warn="#b26a00", bad="#c0392b", line="#dfe3e8")
-        fam = "Inter" if "Inter" in self.tk.call("font", "families") else "TkDefaultFont"
-        self.f = dict(base=(fam, 10), h1=(fam, 15, "bold"), h2=(fam, 11, "bold"), mono=("TkFixedFont", 9),
-                      side=(fam, 11), big=(fam, 12, "bold"))
-        self.configure(bg=c["bg"])
-        s.configure(".", background=c["bg"], foreground=c["fg"], font=self.f["base"])
-        s.configure("Panel.TFrame", background=c["panel"])
-        s.configure("Panel.TLabel", background=c["panel"])
-        s.configure("Mute.TLabel", background=c["panel"], foreground=c["mute"])
-        s.configure("H1.TLabel", background=c["bg"], font=self.f["h1"])
-        s.configure("Sub.TLabel", background=c["bg"], foreground=c["mute"])
-        s.configure("H2.TLabel", background=c["panel"], font=self.f["h2"])
-        s.configure("TButton", padding=(12, 6))
-        s.configure("Accent.TButton", background=c["sel"], foreground="white", bordercolor=c["sel"])
-        s.map("Accent.TButton", background=[("disabled", "#9db7ee"), ("active", "#245ad0")])
-        s.configure("Danger.TButton", background=c["bad"], foreground="white", bordercolor=c["bad"])
-        s.map("Danger.TButton", background=[("disabled", "#e3a59e"), ("active", "#a93226")])
-        s.configure("Treeview", rowheight=int(26*self.k), fieldbackground=c["panel"], background=c["panel"])
-        s.configure("Treeview.Heading", font=(self.f["base"][0], 10, "bold"))
-        s.configure("Big.Horizontal.TProgressbar", thickness=int(14*self.k), background=c["sel"])
+        # colours and fonts follow the desktop (systheme); self.c is updated in place when it changes
+        self.theme = systheme.Theme(self)
+        self.c = self.theme.c
+        self.f = self.theme.fonts()
+        self.theme.style_ttk(self.k)
 
     def _build(self):
         c = self.c
         side = tk.Frame(self, bg=c["side"], width=int(210*self.k)); side.pack(side="left", fill="y"); side.pack_propagate(False)
-        tk.Label(side, text="Tahoe USB Builder", bg=c["side"], fg="white", font=self.f["h2"], anchor="w").pack(fill="x", padx=18, pady=(20, 2))
+        tk.Label(side, text="Tahoe USB Builder", bg=c["side"], fg=c["sidetitle"], font=self.f["h2"], anchor="w").pack(fill="x", padx=18, pady=(20, 2))
         tk.Label(side, text=("Arch Linux edition" if VARIANT == "arch" else "Linux edition") + "\nmacOS installer for OpenCore",
                  bg=c["side"], fg=c["sidefg"], justify="left", anchor="w", font=(self.f["base"][0], 9)).pack(fill="x", padx=18, pady=(0, 18))
         self.nav = {}
@@ -276,7 +264,7 @@ class App(tk.Tk):
                          padx=18, pady=9, cursor="hand2")
             b.pack(fill="x"); b.bind("<Button-1>", lambda e, k=key: self.show(k))
             self.nav[key] = b
-        tk.Label(side, text=f"v{VERSION}", bg=c["side"], fg="#7c8592", anchor="w", font=(self.f["base"][0], 8)).pack(side="bottom", fill="x", padx=18, pady=14)
+        tk.Label(side, text=f"v{VERSION}", bg=c["side"], fg=c["sidedim"], anchor="w", font=(self.f["base"][0], 8)).pack(side="bottom", fill="x", padx=18, pady=14)
 
         main = ttk.Frame(self, padding=(22, 18, 22, 10)); main.pack(side="left", fill="both", expand=True)
         self.host = ttk.Frame(main); self.host.pack(fill="both", expand=True)
@@ -286,10 +274,10 @@ class App(tk.Tk):
         ttk.Button(bar, text="Copy", command=self.copy_log).pack(side="right")
         ttk.Button(bar, text="Clear", command=lambda: self.log.delete("1.0", "end")).pack(side="right", padx=6)
         lf = tk.Frame(main, bg=c["line"]); lf.pack(fill="both")
-        self.log = tk.Text(lf, height=9, wrap="word", font=self.f["mono"], bg="#14171c", fg="#d7dde5", relief="flat", padx=10, pady=8)
+        self.log = tk.Text(lf, height=9, wrap="word", font=self.f["mono"], bg=c["logbg"], fg=c["logfg"], insertbackground=c["logfg"], selectbackground=c["textsel"], relief="flat", padx=10, pady=8)
         sb = ttk.Scrollbar(lf, command=self.log.yview); self.log.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y"); self.log.pack(fill="both", expand=True)
-        for tag, col in (("ok", "#5fd38d"), ("warn", "#f0b84a"), ("bad", "#ff6b6b"), ("cmd", "#8ab4ff")):
+        for tag, col in (("ok", c["logok"]), ("warn", c["logwarn"]), ("bad", c["logbad"]), ("cmd", c["logcmd"])):
             self.log.tag_configure(tag, foreground=col)
         self.pages = {}
         for key, _ in self.STEPS:
@@ -309,7 +297,7 @@ class App(tk.Tk):
         t = ttk.Treeview(parent, columns=[c[0] for c in cols], show="headings", height=height, selectmode="browse")
         for key, title, w, stretch in cols:
             t.heading(key, text=title, anchor="w"); t.column(key, width=int(w*self.k), minwidth=int(60*self.k), anchor="w", stretch=stretch)
-        for tag, col in (("ok", self.c["ok"]), ("warn", self.c["warn"]), ("bad", self.c["bad"]), ("dim", "#9aa3ad")):
+        for tag, col in (("ok", self.c["ok"]), ("warn", self.c["warn"]), ("bad", self.c["bad"]), ("dim", self.c["dim"])):
             t.tag_configure(tag, foreground=col)
         return t
 
@@ -328,7 +316,7 @@ class App(tk.Tk):
             p.pack_forget()
         self.pages[key].pack(fill="both", expand=True)
         for k, b in self.nav.items():
-            b.configure(bg=self.c["sel"] if k == key else self.c["side"], fg="white" if k == key else self.c["sidefg"])
+            b.configure(bg=self.c["sel"] if k == key else self.c["side"], fg=self.c["selfg"] if k == key else self.c["sidefg"])
         {"efi": self.refresh_efi, "usb": self.refresh_disks, "build": self.refresh_summary}.get(key, lambda: None)()
 
     def mark(self, key, ok):
@@ -635,7 +623,8 @@ class App(tk.Tk):
     def show_steps(self):
         p = os.path.join(self.kit, "INSTALL-FROM-RECOVERY.txt")
         w = tk.Toplevel(self); w.title("Installing macOS from the stick"); w.geometry(f"{int(760*self.k)}x{int(560*self.k)}")
-        t = tk.Text(w, wrap="word", font=self.f["mono"], padx=14, pady=12, relief="flat")
+        t = tk.Text(w, wrap="word", font=self.f["mono"], padx=14, pady=12, relief="flat",
+                    bg=self.c["panel"], fg=self.c["fg"], selectbackground=self.c["textsel"])
         sb = ttk.Scrollbar(w, command=t.yview); t.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y"); t.pack(fill="both", expand=True)
         t.insert("1.0", open(p).read() if os.path.exists(p) else "INSTALL-FROM-RECOVERY.txt not found")
@@ -734,6 +723,10 @@ class App(tk.Tk):
 def main():
     if "--version" in sys.argv:
         print(VERSION, VARIANT); return
+    if "--appearance" in sys.argv:     # what systheme reads from the desktop
+        a = systheme.read_appearance(); c = systheme.palette(a)
+        print(f"{'dark' if a['dark'] else 'light'}, accent {c['sel']}, font {a['font']}, mono {a['mono']} "
+              f"({', '.join(a['source'])})"); return
     if "--check-python" in sys.argv:   # what the kit's scripts will see: the system python3 reading a plist
         probe = ["python3", "-c", "import plistlib, pyexpat; print('python3 OK, expat', pyexpat.EXPAT_VERSION)"]
         r = subprocess.run(probe, capture_output=True, text=True, env=child_env())

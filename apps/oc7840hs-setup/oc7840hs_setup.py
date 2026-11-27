@@ -10,10 +10,14 @@ Steps that need root run through pkexec (the normal polkit password prompt).
 """
 import glob, os, pwd, queue, re, shutil, subprocess, sys, threading, time
 import tkinter as tk
+# shared with the other apps: follow the desktop's light/dark mode, accent colour, GTK/KDE theme and fonts
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "common"))
+import systheme  # noqa: E402
+
 from tkinter import ttk, filedialog, messagebox
 
 APP = "OpenCore Setup — Ryzen 7840HS"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 KIT_NAME = f"kit-{VERSION}"
 PKGS = {  # command -> Arch package
     "python3": "python", "iasl": "acpica", "lspci": "pciutils", "pkexec": "polkit",
@@ -173,6 +177,7 @@ class App(tk.Tk):
         self.model, self.cores = cpu_info()
         self._style()
         self._build()
+        self.theme.follow()
         self.after(80, self._pump)
         self.after(150, self.refresh_system)
 
@@ -189,38 +194,18 @@ class App(tk.Tk):
         self.tk.call("tk", "scaling", 1.333 * self.k)
 
     def _style(self):
-        s = ttk.Style(self)
-        s.theme_use("clam")
-        self.c = dict(bg="#f6f7f9", panel="#ffffff", side="#20242b", sidefg="#c9ced6", sel="#2f6fed",
-                      fg="#1d2128", mute="#5d6673", ok="#1f8a4c", warn="#b26a00", bad="#c0392b", line="#dfe3e8")
-        c = self.c
-        base = ("Inter", 10) if "Inter" in self.tk.call("font", "families") else ("TkDefaultFont", 10)
-        self.f = dict(base=base, h1=(base[0], 15, "bold"), h2=(base[0], 11, "bold"), mono=("TkFixedFont", 9),
-                      side=(base[0], 11))
-        self.configure(bg=c["bg"])
-        s.configure(".", background=c["bg"], foreground=c["fg"], font=base)
-        s.configure("Panel.TFrame", background=c["panel"])
-        s.configure("Panel.TLabel", background=c["panel"])
-        s.configure("Mute.TLabel", background=c["panel"], foreground=c["mute"])
-        s.configure("H1.TLabel", background=c["bg"], font=self.f["h1"])
-        s.configure("Sub.TLabel", background=c["bg"], foreground=c["mute"])
-        s.configure("H2.TLabel", background=c["panel"], font=self.f["h2"])
-        s.configure("TButton", padding=(12, 6))
-        s.configure("Accent.TButton", background=c["sel"], foreground="white", bordercolor=c["sel"])
-        s.map("Accent.TButton", background=[("disabled", "#9db7ee"), ("active", "#245ad0")])
-        s.configure("Danger.TButton", foreground=c["bad"])
-        s.configure("TCheckbutton", background=c["panel"])
-        s.configure("Panel.TCheckbutton", background=c["panel"])
-        s.configure("Treeview", rowheight=int(26*self.k), fieldbackground=c["panel"], background=c["panel"])
-        s.configure("Treeview.Heading", font=(base[0], 10, "bold"))
-        s.configure("Horizontal.TProgressbar", background=c["sel"])
+        # colours and fonts follow the desktop (systheme); self.c is updated in place when it changes
+        self.theme = systheme.Theme(self)
+        self.c = self.theme.c
+        self.f = self.theme.fonts()
+        self.theme.style_ttk(self.k)
 
     # ----- layout
     def _build(self):
         c = self.c
         side = tk.Frame(self, bg=c["side"], width=int(210*self.k))
         side.pack(side="left", fill="y"); side.pack_propagate(False)
-        tk.Label(side, text="OpenCore Setup", bg=c["side"], fg="white", font=self.f["h2"],
+        tk.Label(side, text="OpenCore Setup", bg=c["side"], fg=c["sidetitle"], font=self.f["h2"],
                  anchor="w").pack(fill="x", padx=18, pady=(20, 2))
         tk.Label(side, text="Ryzen 7 7840HS\nRadeon 780M\nmacOS Tahoe + nullarc", bg=c["side"], fg=c["sidefg"],
                  justify="left", anchor="w", font=(self.f["base"][0], 9)).pack(fill="x", padx=18, pady=(0, 18))
@@ -233,7 +218,7 @@ class App(tk.Tk):
             b.pack(fill="x")
             b.bind("<Button-1>", lambda e, k=key: self.show(k))
             self.nav[key] = b
-        tk.Label(side, text=f"v{VERSION}\nkit: {self.kit.replace(user_info()[1], '~')}", bg=c["side"], fg="#7c8592", justify="left",
+        tk.Label(side, text=f"v{VERSION}\nkit: {self.kit.replace(user_info()[1], '~')}", bg=c["side"], fg=c["sidedim"], justify="left",
                  wraplength=int(180*self.k), anchor="w", font=(self.f["base"][0], 8)).pack(side="bottom", fill="x", padx=18, pady=14)
 
         main = ttk.Frame(self, padding=(22, 18, 22, 10))
@@ -252,12 +237,12 @@ class App(tk.Tk):
         self.prog = ttk.Progressbar(logbar, mode="indeterminate", length=int(140*self.k))
         lf = tk.Frame(main, bg=c["line"], bd=0)
         lf.pack(fill="both", expand=False)
-        self.log = tk.Text(lf, height=11, wrap="word", font=self.f["mono"], bg="#14171c", fg="#d7dde5",
-                           insertbackground="white", relief="flat", padx=10, pady=8)
+        self.log = tk.Text(lf, height=11, wrap="word", font=self.f["mono"], bg=c["logbg"], fg=c["logfg"],
+                           insertbackground=c["logfg"], selectbackground=c["textsel"], relief="flat", padx=10, pady=8)
         sb = ttk.Scrollbar(lf, command=self.log.yview)
         self.log.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y"); self.log.pack(fill="both", expand=True)
-        for tag, col in (("ok", "#5fd38d"), ("warn", "#f0b84a"), ("bad", "#ff6b6b"), ("cmd", "#8ab4ff")):
+        for tag, col in (("ok", c["logok"]), ("warn", c["logwarn"]), ("bad", c["logbad"]), ("cmd", c["logcmd"])):
             self.log.tag_configure(tag, foreground=col)
 
         self.pages = {k: self._page(k) for k in ("system", "acpi", "install", "restore")}
@@ -284,7 +269,7 @@ class App(tk.Tk):
             p.pack_forget()
         self.pages[key].pack(fill="both", expand=True)
         for k, b in self.nav.items():
-            b.configure(bg=self.c["sel"] if k == key else self.c["side"], fg="white" if k == key else self.c["sidefg"])
+            b.configure(bg=self.c["sel"] if k == key else self.c["side"], fg=self.c["selfg"] if k == key else self.c["sidefg"])
         if key == "acpi":
             self.refresh_acpi()
         if key == "restore":
@@ -370,7 +355,7 @@ class App(tk.Tk):
         rep = self.card(f, fill="both", expand=True, pady=(10, 0))
         ttk.Label(rep, text="What was found (report.txt)", style="H2.TLabel").pack(anchor="w", pady=(0, 6))
         self.acpi_report = tk.Text(rep, height=8, wrap="word", font=self.f["mono"], relief="flat",
-                                   bg="#f3f5f8", padx=8, pady=6)
+                                   bg=self.c["textbg"], fg=self.c["fg"], padx=8, pady=6)
         self.acpi_report.pack(fill="both", expand=True)
 
     def refresh_acpi(self):
@@ -427,7 +412,7 @@ class App(tk.Tk):
         self.btn_install.pack(side="left", padx=8)
         res = self.card(f, fill="both", expand=True, pady=(10, 0))
         ttk.Label(res, text="Changes", style="H2.TLabel").pack(anchor="w", pady=(0, 6))
-        self.changes = tk.Text(res, height=8, wrap="word", font=self.f["mono"], relief="flat", bg="#f3f5f8", padx=8, pady=6)
+        self.changes = tk.Text(res, height=8, wrap="word", font=self.f["mono"], relief="flat", bg=self.c["textbg"], fg=self.c["fg"], padx=8, pady=6)
         csb = ttk.Scrollbar(res, command=self.changes.yview)
         self.changes.configure(yscrollcommand=csb.set)
         csb.pack(side="right", fill="y"); self.changes.pack(fill="both", expand=True)
@@ -595,6 +580,10 @@ class App(tk.Tk):
 def main():
     if "--version" in sys.argv:
         print(VERSION); return
+    if "--appearance" in sys.argv:     # what systheme reads from the desktop
+        a = systheme.read_appearance(); c = systheme.palette(a)
+        print(f"{'dark' if a['dark'] else 'light'}, accent {c['sel']}, font {a['font']}, mono {a['mono']} "
+              f"({', '.join(a['source'])})"); return
     if "--check-python" in sys.argv:   # what the kit's update_config.py will see: the system python3 reading a plist
         r = subprocess.run(["python3", "-c", "import plistlib, pyexpat; print('python3 OK, expat', pyexpat.EXPAT_VERSION)"],
                            capture_output=True, text=True, env=child_env())
