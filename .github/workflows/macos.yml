@@ -58,6 +58,26 @@ jobs:
         if: always()
         run: sudo -E ci/test-prime-select.sh . 2>&1 | tee prime-select.log
 
+      - name: Post-install bundle for the USB stick (app + first-boot service + payload + Wi-Fi kexts)
+        if: always()
+        run: bash postinstall/build-postinstall.sh 2>&1 | tee postinstall-build.log
+
+      - name: Post-install tests (Wi-Fi config parity, recovery stage, first boot, window)
+        if: always()
+        run: sudo -E ci/test-postinstall.sh . postinstall-screens 2>&1 | tee postinstall.log
+
+      - name: Upload the post-install bundle
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: osxLOQ-postinstall-${{ github.sha }}
+          path: |
+            postinstall/dist/osxLOQ-postinstall.tar.gz
+            postinstall-screens/
+            postinstall*.log
+          retention-days: 30
+          if-no-files-found: warn
+
       - name: Realtek Wi-Fi kexts against Tahoe (AirPort_RTW89 0.7.1, informational)
         if: always()
         continue-on-error: true

@@ -8,3 +8,4 @@ apps/.venv/
 apps/build/
 apps/dist/
 __pycache__/
+postinstall/dist/
