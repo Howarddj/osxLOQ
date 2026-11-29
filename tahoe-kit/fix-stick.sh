@@ -15,11 +15,11 @@ DEV=${1:-}
 die() { echo "✗ $*" >&2; exit 1; }
 ci() { find "$1" -maxdepth 1 -iname "$2" -print -quit 2>/dev/null; }
 [ -n "$DEV" ] || { sed -n 2,11p "$0"; exit 2; }
-[ "$(id -u)" = 0 ] || die "run with sudo"
 . "$HERE/deps.sh"; need_tools python3 curl lsblk || die "the tools above are needed"
-if [ -d "$DEV" ]; then                                  # a mounted OPENCORE partition (or a test folder)
-    MP=$DEV; P1="$DEV"
+if [ -d "$DEV" ]; then                                  # a mounted OPENCORE partition (or a test folder): no root needed
+    MP=$DEV; P1="$DEV"; [ -w "$MP" ] || die "$MP is not writable (run with sudo)"
 else
+    [ "$(id -u)" = 0 ] || die "run with sudo"
     [ -b "$DEV" ] || die "$DEV is not a block device"
     P1=$(lsblk -nlpo NAME,LABEL "$DEV" | awk '$2 == "OPENCORE" {print $1; exit}')
     [ -n "$P1" ] || die "$DEV has no partition labelled OPENCORE: is it a stick made by osxLOQ Setup / make-tahoe-usb.sh?"
