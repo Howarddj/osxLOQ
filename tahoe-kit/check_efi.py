@@ -118,6 +118,9 @@ def check(efi, cores=None):
             add("ok", f"{k} present ({'enabled' if on[k] else 'off: the stick keeps it off anyway'})")
         else:
             add("warn", f"no {k}: {why}")
+    drv = ci(oc, "Drivers")
+    if not (drv and (ci(drv, "OpenHfsPlus.efi") or ci(drv, "HfsPlus.efi"))):
+        add("ok", "no HFS+ driver in OC/Drivers: the stick gets OpenHfsPlus.efi (Apple's recovery image is HFS+)")
     card = rtw89_card()
     if card:
         add("ok" if on.get("AirPort_RTW89.kext") else "warn",

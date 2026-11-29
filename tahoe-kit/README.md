@@ -68,3 +68,16 @@ sudo efibootmgr --create --disk /dev/nvme0n1 --part 1 --label OpenCore --loader 
 ```
 
 Change `--disk` and `--part` to match your ESP; `lsblk` shows them.
+
+## OpenCore boots from the stick but lists no macOS
+
+The stick boots a copy of your EFI's config. If that config hides auxiliary entries (`HideAuxiliary`), scans too
+little (`ScanPolicy`) or has no HFS+ driver (Apple's recovery image is HFS+), the picker shows no macOS entry. Sticks
+built now get those fixed on the stick's copy (`usb_config.py`; OpenHfsPlus.efi comes from the official OpenCore
+release). For a stick built before that, fix it in place, without erasing it:
+
+```sh
+sudo ./fix-stick.sh /dev/sdX
+```
+
+or use *Fix stick's OpenCore* on osxLOQ Setup's USB stick page. Pressing Space in the picker also shows hidden entries.

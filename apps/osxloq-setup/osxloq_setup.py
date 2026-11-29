@@ -23,7 +23,7 @@ import systheme  # noqa: E402
 from tkinter import ttk, filedialog, messagebox
 
 APP = "osxLOQ Setup"
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 MIN_SIZE = 28_000_000_000
 # tool -> what it is for (package names per distribution come from deps.sh)
 TOOLS = [("python3", "config.plist, Apple's catalog"), ("iasl", "compiling the SSDTs"), ("lspci", "hardware check"),
@@ -643,6 +643,10 @@ class App(tk.Tk):
         self.usb_msg = ttk.Label(card, text="", style="Mute.TLabel"); self.usb_msg.pack(anchor="w", pady=(8, 0))
         row = self.nav_buttons(card, back="stickefi", nxt="build")
         ttk.Button(row, text="Refresh", command=self.refresh_disks).pack(side="left")
+        ttk.Button(row, text="Fix stick's OpenCore", command=self.fix_stick).pack(side="left", padx=8)
+        self.wrap_label(card, "Fix stick's OpenCore: for a stick that's already built but whose OpenCore shows no macOS "
+                        "entry. It makes the recovery visible (HideAuxiliary, ScanPolicy) and adds an HFS+ driver if the stick "
+                        "has none. Nothing is erased; the installer on the stick stays.").pack(anchor="w", fill="x", pady=(6, 0))
 
     def refresh_disks(self):
         t = self.usb_tree; t.delete(*t.get_children())
@@ -670,6 +674,15 @@ class App(tk.Tk):
         self.dev_var.set(sel[0])
         self.usb_msg.configure(text=f"Selected {d['path']}{' — ' + d['model'] if d['model'] != '—' else ''}, {d['size']/1e9:.1f} GB.")
         self.mark("usb", True)
+
+    def fix_stick(self):
+        d = self.disks.get(self.usb_tree.selection()[0]) if self.usb_tree.selection() else None
+        if not d:
+            messagebox.showinfo(APP, "Select the stick first (the one built earlier)."); return
+        if not messagebox.askyesno(APP, f"Fix the OpenCore on {d['path']} ({d['model']})?\n\nOnly its OPENCORE partition's "
+                                   "config.plist (backed up first) and OC/Drivers change; nothing is erased."):
+            return
+        self.run_steps("Fixing the stick's OpenCore", [as_root(["bash", os.path.join(self.tkit, "fix-stick.sh"), d["path"]])])
 
     # ================================================================= 7 build
     def _page_build(self, f):

@@ -7,7 +7,7 @@
 #  - deps.sh: the package manager and package names for Arch, CachyOS, Debian, Ubuntu, Pop!_OS, Fedora, openSUSE;
 #    the copies in opencore-kit/ and tahoe-kit/ are identical
 set -uo pipefail
-R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.0.0
+R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.0.1
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FAILS=0; NN=0
 ok()  { NN=$((NN+1)); printf 'ok    %s\n' "$1"; return 0; }
@@ -57,6 +57,25 @@ o=$(CHECK_EFI_CPUINFO="$T/cpuinfo" XDG_DATA_HOME="$X" "$B" --check-efi "$T/sampl
     && ok "--check-efi: an EFI without the AMD patches and kexts is refused" || bad "--check-efi sample (exit $rc)" "$o"
 o=$(CHECK_EFI_CPUINFO="$T/cpuinfo" python3 "$R/tahoe-kit/check_efi.py" "$T/good/EFI" --cores 16 2>&1); rc=$?
 [ $rc = 1 ] && grep -q "this CPU has 16" <<<"$o" && ok "check_efi.py: a wrong core count is refused" || bad "core count mismatch" "$o"
+
+echo "== a built stick whose OpenCore lists no macOS (fix-stick.sh, usb_config.py)"
+S="$T/stick"; mkdir -p "$S/EFI/OC/Drivers" "$S/com.apple.recovery.boot"
+cp "$T/oc/Docs/Sample.plist" "$S/EFI/OC/config.plist"; cp "$S/EFI/OC/config.plist" "$T/stick-orig.plist"
+echo d > "$S/com.apple.recovery.boot/BaseSystem.dmg"; echo c > "$S/com.apple.recovery.boot/BaseSystem.chunklist"
+o=$(OC_RELEASE_ZIP="$OCZ" DEPS_YES=1 bash "$R/tahoe-kit/fix-stick.sh" "$S" 2>&1); rc=$?
+c=$(python3 -c "
+import plistlib,sys; c=plistlib.load(open('$S/EFI/OC/config.plist','rb')); d={e['Path']:e['Enabled'] for e in c['UEFI']['Drivers']}
+print(c['Misc']['Boot']['HideAuxiliary'], c['Misc']['Security']['ScanPolicy'], d.get('OpenHfsPlus.efi'), d.get('HfsPlus.efi'))")
+[ $rc = 0 ] && [ "$c" = "False 0 True False" ] && [ -f "$S/EFI/OC/Drivers/OpenHfsPlus.efi" ] \
+    && ok "fix-stick: recovery shown (HideAuxiliary false, ScanPolicy 0), OpenHfsPlus.efi added and loaded" || bad "fix-stick (exit $rc): $c" "$o"
+unzip -qo "$OCZ" Utilities/ocvalidate/ocvalidate.linux -d "$T/oc"; chmod +x "$T/oc/Utilities/ocvalidate/ocvalidate.linux"
+"$T/oc/Utilities/ocvalidate/ocvalidate.linux" "$S/EFI/OC/config.plist" > "$T/ocv" 2>&1 && ok "fix-stick: ocvalidate 1.0.8 passes" || bad "fix-stick: ocvalidate" "$(tail -5 "$T/ocv")"
+o=$(OC_RELEASE_ZIP="$OCZ" bash "$R/tahoe-kit/fix-stick.sh" "$S" 2>&1)
+! grep -v "Still nothing" <<<"$o" | grep -q "^  [A-Za-z]" && cmp -s "$T/stick-orig.plist" "$S/EFI/OC/config.plist.before-fix" \
+    && ok "fix-stick: a second run changes nothing; the backup is the stick's original" || bad "fix-stick second run" "$o"
+rm "$S/com.apple.recovery.boot/BaseSystem.dmg"
+o=$(OC_RELEASE_ZIP="$OCZ" bash "$R/tahoe-kit/fix-stick.sh" "$S" 2>&1); [ $? != 0 ] && grep -q "no recovery image" <<<"$o" \
+    && ok "fix-stick: a stick without the recovery image is reported, not 'fixed'" || bad "fix-stick without recovery" "$o"
 
 echo "== deps.sh"
 cmp -s "$R/opencore-kit/deps.sh" "$R/tahoe-kit/deps.sh" && ok "opencore-kit/deps.sh = tahoe-kit/deps.sh" || bad "the two deps.sh differ"

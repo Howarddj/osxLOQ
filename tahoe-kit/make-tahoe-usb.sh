@@ -12,7 +12,8 @@
 #   VirtualSMC, every enabled kext present). Prepare it with opencore-kit first; --ignore-efi-check skips that.
 #
 # The stick ends up with two partitions:
-#   1. OPENCORE (FAT32, 2 GB): a copy of your EFI/OC, OpenCore's EFI/BOOT/BOOTx64.efi,
+#   1. OPENCORE (FAT32, 2 GB): a copy of your EFI/OC (made fit to boot recovery: usb_config.py), OpenCore's
+#      EFI/BOOT/BOOTx64.efi, an HFS+ driver if yours has none,
 #      and Apple's Tahoe recovery image (com.apple.recovery.boot)
 #   2. TAHOE    (exFAT, rest): Apple's full InstallAssistant.pkg for the pinned version (~17 GB)
 # Recovery on its own always installs the NEWEST Tahoe (26.7.x); the full package on partition 2 is
@@ -123,23 +124,17 @@ EOF
 
 curl -fsSL -o "$WORK/macrecovery.py" "$MACREC_URL" || die "could not download macrecovery.py"
 
-if [ -n "$NEED_OC_BOOT" ]; then
-    echo "== EFI/BOOT/BOOTx64.efi is $NEED_OC_BOOT: fetching OpenCore's from the official release"
-    # match the OpenCore you booted with (NVRAM opencore-version = REL-XYZ-YYYY-MM-DD), else use the latest
-    OCVAR=/sys/firmware/efi/efivars/opencore-version-4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102
-    tag=""
-    [ -r "$OCVAR" ] && tag=$(tail -c +5 "$OCVAR" | tr -d '\0' | grep -oE '^[A-Z]{3}-[0-9]{3}' | sed -E 's/^...-([0-9])([0-9])([0-9])/\1.\2.\3/' || true)
-    [ -n "$tag" ] || tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$OCPKG/latest" | sed 's#.*/##')
-    [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "could not work out an OpenCore release (got '$tag'); put OpenCore's BOOTx64.efi in $EFI/BOOT/ and rerun"
+# Apple's recovery image is HFS+: OpenCore lists it only with an HFS+ driver, which an EFI that boots Linux (or one
+# made from OpenCore's sample) usually lacks. The stick gets OpenHfsPlus.efi from the official release then.
+NEED_HFS=""; drv=$(ci "$OC" Drivers)
+[ -n "$drv" ] && { [ -n "$(ci "$drv" OpenHfsPlus.efi)" ] || [ -n "$(ci "$drv" HfsPlus.efi)" ]; } || NEED_HFS=1
+want=(); [ -n "$NEED_OC_BOOT" ] && want+=(BOOT/BOOTx64.efi); [ -n "$NEED_HFS" ] && want+=(OC/Drivers/OpenHfsPlus.efi)
+if [ ${#want[@]} -gt 0 ]; then
+    [ -n "$NEED_OC_BOOT" ] && echo "== EFI/BOOT/BOOTx64.efi is $NEED_OC_BOOT: fetching OpenCore's from the official release"
+    [ -n "$NEED_HFS" ] && echo "== no HFS+ driver in OC/Drivers: fetching OpenHfsPlus.efi from the official release (the recovery image is HFS+)"
+    tag=$(bash "$HERE/oc-release.sh" "$WORK/ocrel" "${want[@]}") || die "could not get ${want[*]} from an OpenCore release; put them in $EFI and rerun"
     echo "   OpenCore $tag"
-    curl -fsSL -o "$WORK/oc.zip" "$OCPKG/download/$tag/OpenCore-$tag-RELEASE.zip" || die "could not download OpenCore $tag"
-    python3 - "$WORK/oc.zip" "$WORK/BOOTx64.efi" <<'EOF' || die "BOOTx64.efi not found in the OpenCore release"
-import sys, zipfile
-z = zipfile.ZipFile(sys.argv[1])
-n = next(n for n in z.namelist() if n.lower() == "x64/efi/boot/bootx64.efi")
-open(sys.argv[2], "wb").write(z.read(n))
-EOF
-    BOOTEFI="$WORK/BOOTx64.efi"
+    [ -n "$NEED_OC_BOOT" ] && BOOTEFI="$WORK/ocrel/BOOTx64.efi"
 fi
 
 # --- partition and format ---------------------------------------------------------------
@@ -160,22 +155,8 @@ echo "== copying your OpenCore EFI"
 mkdir -p "$M1/EFI/BOOT"
 cp -r "$OC" "$M1/EFI/OC"
 cp "$BOOTEFI" "$M1/EFI/BOOT/BOOTx64.efi"
-python3 - "$(ci "$M1/EFI/OC" config.plist)" <<'EOF'
-# On the USB copy only: verbose boot, and nullarc's PhxBringup off while installing.
-import plistlib, sys
-p = sys.argv[1]; c = plistlib.load(open(p, "rb"))
-g = c.setdefault("NVRAM", {}).setdefault("Add", {}).setdefault("7C436110-AB2A-4BBB-A880-FE41995C9F82", {})
-args = g.get("boot-args", "").split()
-for a in ("-v", "-phxbringupoff"):
-    if a not in args: args.append(a)
-g["boot-args"] = " ".join(args)
-d = c["NVRAM"].setdefault("Delete", {}).setdefault("7C436110-AB2A-4BBB-A880-FE41995C9F82", [])
-if "boot-args" not in d: d.append("boot-args")
-for k in c.get("Kernel", {}).get("Add", []):
-    if k.get("BundlePath") == "PhxBringup.kext": k["Enabled"] = False
-plistlib.dump(c, open(p, "wb"))
-print("  USB config.plist: boot-args =", g["boot-args"])
-EOF
+# On the USB copy only: verbose boot, PhxBringup off, recovery visible and loadable (usb_config.py says what changed)
+python3 "$HERE/usb_config.py" "$M1/EFI/OC" ${NEED_HFS:+--hfs "$WORK/ocrel/OpenHfsPlus.efi"} || die "the stick's OpenCore has no HFS+ driver: it would not list Apple's recovery"
 
 echo "== downloading Apple's Tahoe recovery image"
 ( cd "$WORK" && python3 -I macrecovery.py -b "$BOARD" -m 00000000000000000 -os latest download -o "$M1/com.apple.recovery.boot" )
