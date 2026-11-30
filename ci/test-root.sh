@@ -69,7 +69,7 @@ def pump(secs, until=lambda: False):
         app.update(); time.sleep(0.05)
 if mode == "user":
     efi = os.environ["EFI"]
-    app.efi_var.set(efi); app.efi_result = []
+    app.efi_var.set(efi); app.efi_result = []; app.cores_var.set("8")   # the test EFI is for 8 cores
     app.show("stickefi")
     pump(30, lambda: efi in app.snap and app.efi_result and not app.busy)
     print("SNAP", efi in app.snap)
