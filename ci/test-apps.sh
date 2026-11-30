@@ -7,7 +7,7 @@
 #  - deps.sh: the package manager and package names for Arch, CachyOS, Debian, Ubuntu, Pop!_OS, Fedora, openSUSE;
 #    the copies in opencore-kit/ and tahoe-kit/ are identical
 set -uo pipefail
-R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.0.1
+R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.0.2
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FAILS=0; NN=0
 ok()  { NN=$((NN+1)); printf 'ok    %s\n' "$1"; return 0; }
@@ -66,8 +66,8 @@ o=$(OC_RELEASE_ZIP="$OCZ" DEPS_YES=1 bash "$R/tahoe-kit/fix-stick.sh" "$S" 2>&1)
 c=$(python3 -c "
 import plistlib,sys; c=plistlib.load(open('$S/EFI/OC/config.plist','rb')); d={e['Path']:e['Enabled'] for e in c['UEFI']['Drivers']}
 print(c['Misc']['Boot']['HideAuxiliary'], c['Misc']['Security']['ScanPolicy'], d.get('OpenHfsPlus.efi'), d.get('HfsPlus.efi'))")
-[ $rc = 0 ] && [ "$c" = "False 0 True False" ] && [ -f "$S/EFI/OC/Drivers/OpenHfsPlus.efi" ] \
-    && ok "fix-stick: recovery shown (HideAuxiliary false, ScanPolicy 0), OpenHfsPlus.efi added and loaded" || bad "fix-stick (exit $rc): $c" "$o"
+[ $rc = 0 ] && [ "$c" = "False 0 True False" ] && [ -f "$S/EFI/OC/Drivers/OpenHfsPlus.efi" ] && [ "$(cat "$S/com.apple.recovery.boot/.contentDetails")" = "macOS Tahoe Recovery" ] \
+    && ok "fix-stick: recovery shown and named (HideAuxiliary false, ScanPolicy 0, .contentDetails), OpenHfsPlus.efi loaded" || bad "fix-stick (exit $rc): $c" "$o"
 unzip -qo "$OCZ" Utilities/ocvalidate/ocvalidate.linux -d "$T/oc"; chmod +x "$T/oc/Utilities/ocvalidate/ocvalidate.linux"
 "$T/oc/Utilities/ocvalidate/ocvalidate.linux" "$S/EFI/OC/config.plist" > "$T/ocv" 2>&1 && ok "fix-stick: ocvalidate 1.0.8 passes" || bad "fix-stick: ocvalidate" "$(tail -5 "$T/ocv")"
 o=$(OC_RELEASE_ZIP="$OCZ" bash "$R/tahoe-kit/fix-stick.sh" "$S" 2>&1)

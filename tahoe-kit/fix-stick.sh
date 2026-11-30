@@ -31,6 +31,10 @@ R="$MP/com.apple.recovery.boot"
 ls "$R"/*.dmg >/dev/null 2>&1 && ls "$R"/*.chunklist >/dev/null 2>&1 \
     || die "no recovery image in $R: the stick's recovery download did not finish; build the stick again"
 echo "✓ recovery image: $(cd "$R" && ls *.dmg | tr '\n' ' ')($(du -sh "$R" | cut -f1))"
+if [ "$(cat "$R/.contentDetails" 2>/dev/null)" != "macOS Tahoe Recovery" ]; then
+    printf 'macOS Tahoe Recovery' > "$R/.contentDetails"
+    echo "  picker entry named \"macOS Tahoe Recovery\" (was \"OPENCORE (dmg)\")"
+fi
 hfs=()
 drv=$(ci "$OC" Drivers)
 if ! { [ -n "$drv" ] && { [ -n "$(ci "$drv" OpenHfsPlus.efi)" ] || [ -n "$(ci "$drv" HfsPlus.efi)" ]; }; }; then
@@ -44,5 +48,5 @@ CFG=$(ci "$OC" config.plist)
 echo "== the stick's config.plist (original kept as config.plist.before-fix)"
 python3 "$HERE/usb_config.py" "$OC" "${hfs[@]}" || die "still no HFS+ driver on the stick"
 sync
-echo "✓ Done. Boot from the stick again: the picker lists the recovery (\"macOS Base System\" or similar)."
+echo "✓ Done. Boot from the stick again and choose \"macOS Tahoe Recovery\" in the picker (no Space needed)."
 echo "  Still nothing? Press Space in the picker, and check the BIOS boots the stick in UEFI mode."

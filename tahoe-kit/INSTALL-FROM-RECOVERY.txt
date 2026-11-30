@@ -9,7 +9,10 @@ The "Reinstall macOS Tahoe" button in recovery downloads the NEWEST Tahoe (26.7.
 Steps 4-5 below use the 26.6.2 package on the stick instead.
 
 1. Plug in the stick, open the laptop's boot menu (often F12, F9 or Esc), and choose the USB stick
-   (UEFI). In the OpenCore picker, choose the "macOS Base System" / recovery entry.
+   (UEFI). In the OpenCore picker, choose "macOS Tahoe Recovery" (on sticks built before
+   osxLOQ Setup 2.0.2 it is called "OPENCORE (dmg)"). That is Apple's recovery, loaded from the
+   stick; there is no separate "Install macOS" entry: the install runs from recovery (steps 3-5),
+   using the full installer on the TAHOE partition.
    Boot is verbose (-v) and nullarc's PhxBringup is switched off on this stick, so the screen
    uses the plain firmware framebuffer.
 
@@ -39,7 +42,7 @@ Steps 4-5 below use the 26.6.2 package on the stick instead.
    If the stick has an osxLOQ folder on TAHOE (osxLOQ Setup adds it when given the osxLOQ
    post-install bundle), do NOT start Macintosh HD yet:
 
-   6a. Choose the recovery entry ("macOS Base System") on the stick once more.
+   6a. Choose "macOS Tahoe Recovery" (older sticks: "OPENCORE (dmg)") on the stick once more.
    6b. Utilities → Terminal, then start the app:
          "/Volumes/TAHOE/osxLOQ/osxLOQ Post-Install.app/Contents/MacOS/osxLOQ Post-Install" &
        (without the window: bash /Volumes/TAHOE/osxLOQ/postinstall.sh)

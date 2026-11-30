@@ -161,6 +161,8 @@ python3 "$HERE/usb_config.py" "$M1/EFI/OC" ${NEED_HFS:+--hfs "$WORK/ocrel/OpenHf
 echo "== downloading Apple's Tahoe recovery image"
 ( cd "$WORK" && python3 -I macrecovery.py -b "$BOARD" -m 00000000000000000 -os latest download -o "$M1/com.apple.recovery.boot" )
 ls "$M1/com.apple.recovery.boot"/*.dmg >/dev/null || die "recovery download failed"
+# OpenCore names a recovery image after its partition ("OPENCORE (dmg)") unless .contentDetails gives a name
+printf 'macOS Tahoe Recovery' > "$M1/com.apple.recovery.boot/.contentDetails"
 
 # --- partition 2: the pinned full installer --------------------------------------------------
 echo "== downloading the full macOS Tahoe $VER installer (~17 GB) to the stick"
