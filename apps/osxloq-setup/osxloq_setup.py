@@ -13,7 +13,7 @@ Installer USB (the Tahoe kit, tahoe-kit/, bundled):
 Restore EFI backup — puts a backup made by step 3 back.
 Steps that need root run through pkexec. Works on any distribution with one of those package managers.
 """
-import glob, importlib.util, json, os, pwd, queue, re, shutil, subprocess, sys, threading, time
+import glob, importlib.util, json, os, pwd, queue, re, shutil, subprocess, sys, tempfile, threading, time
 import plistlib  # noqa: F401  (not used here: the kit's check_efi.py, loaded at run time, needs it bundled)
 import tkinter as tk
 # shared with the other osxLOQ apps: follow the desktop's light/dark mode, accent colour, GTK/KDE theme and fonts
@@ -23,7 +23,7 @@ import systheme  # noqa: E402
 from tkinter import ttk, filedialog, messagebox
 
 APP = "osxLOQ Setup"
-VERSION = "2.0.2"
+VERSION = "2.0.3"
 MIN_SIZE = 28_000_000_000
 # tool -> what it is for (package names per distribution come from deps.sh)
 TOOLS = [("python3", "config.plist, Apple's catalog"), ("iasl", "compiling the SSDTs"), ("lspci", "hardware check"),
@@ -165,6 +165,26 @@ def guess_efi():
     return "", "no EFI/OC found on a mounted ESP — choose the folder"
 
 
+def root_only(efi):
+    """True when the EFI folder (or the ESP above it) exists but this user can't read it."""
+    for p in (efi, os.path.dirname(efi)):
+        try:
+            os.listdir(p)
+        except PermissionError:
+            return True
+        except OSError:
+            continue
+        else:
+            break
+    oc = ci(efi, "OC") if os.path.isdir(efi) else None
+    cfg = ci(oc, "config.plist") if oc else None
+    try:
+        cfg and open(cfg, "rb").close()
+    except PermissionError:
+        return True
+    return False
+
+
 def loader_of(efi):
     """What EFI/BOOT/BOOTx64.efi is (the stick gets OpenCore's own when it is not OpenCore)."""
     boot = ci(efi, "BOOT") if efi else None
@@ -239,6 +259,7 @@ class App(tk.Tk):
         self.q = queue.Queue()
         self.busy = False; self.proc = None; self.last_rc = None
         self.capture = []; self.versions = []; self.missing = []; self.disks = {}; self.efi_result = []
+        self.snap = {}; self.asked_read = set()   # root-only EFI -> a copy this user can read (read-efi.sh)
         self.kit = kit_dir()
         self.ockit, self.tkit = os.path.join(self.kit, "opencore"), os.path.join(self.kit, "tahoe")
         self.deps = os.path.join(self.tkit, "deps.sh")
@@ -403,7 +424,19 @@ class App(tk.Tk):
         efi, note = guess_efi()
         if not self.efi_var.get():
             self.efi_var.set(efi)
-        add("OpenCore EFI", f"{efi or '—'}  ({note})", "OK" if note == "OpenCore found" else "Check", "ok" if note == "OpenCore found" else "warn")
+        efi = self.efi_var.get().strip() or efi
+        if efi and root_only(efi):
+            v = self.snap.get(efi)
+            oc = ci(v, "OC") if v else None
+            if oc and ci(oc, "OpenCore.efi"):
+                note = "OpenCore found"; shown = f"{efi}  (OpenCore found; root-only, read with your password)"
+            elif v:
+                note = "no OC"; shown = f"{efi}  (no EFI/OC/OpenCore.efi there)"
+            else:
+                shown = f"{efi}  (root-only: asking for your password to read it)"; self.read_efi(efi, then=self.refresh_system)
+        else:
+            shown = f"{efi or '—'}  ({note})"
+        add("OpenCore EFI", shown, "OK" if note == "OpenCore found" else "Check", "ok" if note == "OpenCore found" else "warn")
         sb = run(["mokutil", "--sb-state"]) if have("mokutil") else ""
         if sb:
             on = "enabled" in sb.lower()
@@ -526,6 +559,7 @@ class App(tk.Tk):
             self.changes.insert("end", l + "\n", tag)
         if not dry and self.last_rc == 0:
             self.mark("opencore", True); self.refresh_backups(); self.efi_result = []
+            self.forget_efi_copy(self.efi_var.get().strip())
 
     # ================================================================= 4 version
     def _page_version(self, f):
@@ -579,7 +613,8 @@ class App(tk.Tk):
         self.efi_msg = self.wrap_label(res, style="Panel.TLabel"); self.efi_msg.pack(anchor="w", fill="x", pady=(8, 0))
         row = self.nav_buttons(res, back="version", nxt="usb")
         ttk.Button(row, text="Check again", command=lambda: self.refresh_stick_efi(force=True)).pack(side="left")
-        self.btn_rootcheck = ttk.Button(row, text="Check as root", command=self.root_check_efi)
+        self.btn_rootcheck = ttk.Button(row, text="Read EFI again", command=lambda: self.read_efi(self.efi_var.get().strip(),
+                                                                                              then=self.refresh_stick_efi, force=True))
         self.btn_rootcheck.pack(side="left", padx=8)
         ttk.Button(row, text="Go to OpenCore", command=lambda: self.show("opencore")).pack(side="left")
 
@@ -592,43 +627,70 @@ class App(tk.Tk):
         efi = self.efi_var.get().strip()
         if not efi:
             self.show_efi_result([("bad", "Choose the EFI folder (the one that contains OC/)")]); return
+        view = efi
+        if root_only(efi):
+            if efi not in self.snap:
+                self.show_efi_result([("warn", f"{efi} is readable by root only: asking for your password to read it "
+                                       "(nothing is changed)")])
+                self.read_efi(efi, then=self.refresh_stick_efi)
+                return
+            view = self.snap[efi]
         try:
             mod = load_check_efi(os.path.join(self.tkit, "check_efi.py"))
-            res = mod.check(efi, self.cores_var.get() or None)
+            res = mod.check(view, self.cores_var.get() or None)
         except Exception as e:
             res = [("warn", f"could not run check_efi.py: {e}")]
-        ld = loader_of(efi)
+        if view != efi:
+            res.insert(0, ("ok", f"{efi} is root-only: read with your password (a private copy was checked)"))
+        ld = loader_of(view)
         if ld and ld != "OpenCore":
             res.append(("ok", "EFI/BOOT/BOOTx64.efi is " + ("missing" if ld == "none" else ld) +
                         ": the stick gets OpenCore's own loader from the matching OpenCore release"))
         self.show_efi_result(res)
 
-    def root_check_efi(self):
+    def read_efi(self, efi, then=None, force=False):
+        """A root-only EFI: read-efi.sh (through pkexec) copies what the checks need into a folder this user owns.
+        Asked once per folder unless force; actions (install, build) still use the real EFI."""
+        if not efi or self.busy or (efi in self.asked_read and not force):
+            return
+        self.asked_read.add(efi)
+        user, _ = user_info()
+        d = tempfile.mkdtemp(prefix="osxloq-efi-")
+        if os.geteuid() == 0:
+            os.chown(d, pwd.getpwnam(user).pw_uid, pwd.getpwnam(user).pw_gid)
         def done():
-            res = []
-            for l in self.capture:
-                p = l.split("\t", 1)
-                if len(p) == 2 and p[0] in ("ok", "warn", "bad"):
-                    res.append((p[0], p[1]))
-            if res:
-                self.show_efi_result(res)
-        self.run_steps("Checking the EFI as root", [as_root(["python3", os.path.join(self.tkit, "check_efi.py"),
-                                                             self.efi_var.get().strip()])], done=done)
+            if self.last_rc == 0:
+                old = self.snap.get(efi)
+                self.snap[efi] = d
+                if old and old != d:
+                    shutil.rmtree(old, ignore_errors=True)
+            else:
+                shutil.rmtree(d, ignore_errors=True)
+            self.efi_result = []
+            if then:
+                then()
+        self.run_steps("Reading the EFI (root-only)", [as_root(["bash", os.path.join(self.tkit, "read-efi.sh"), efi, d, user])], done=done)
+
+    def forget_efi_copy(self, efi):
+        """After the EFI changed (install, restore): read it again next time."""
+        d = self.snap.pop(efi, None); self.asked_read.discard(efi)
+        if d:
+            shutil.rmtree(d, ignore_errors=True)
 
     def show_efi_result(self, res):
         self.efi_result = res
         t = self.efi_tree; t.delete(*t.get_children())
         for lvl, msg in res:
             t.insert("", "end", values={"ok": ("✓", msg), "warn": ("!", msg), "bad": ("✗", msg)}[lvl], tags=(lvl,))
-        bad = [m for l, m in res if l == "bad"]; root_only = any("root-only" in m for _, m in res)
+        bad = [m for l, m in res if l == "bad"]; root_only = any("readable by root only" in m for _, m in res)
         if bad:
             txt = "✗ The stick would not start the installer on this laptop. Run step 3 (OpenCore) on this EFI, then check again."
         elif root_only:
-            txt = "! Part of the EFI is root-only: “Check as root” reads it (it is also checked when the stick is built)."
+            txt = "! Waiting for your password to read the EFI (it is also checked when the stick is built)."
         else:
             txt = "✓ Ready: the stick can be built from this EFI." + (" Warnings concern the drivers after the install." if any(l == "warn" for l, _ in res) else "")
         self.efi_msg.configure(text=txt, foreground=self.c["bad"] if bad else self.c["warn"] if root_only else self.c["ok"])
-        self.btn_rootcheck.state(["!disabled"] if root_only else ["disabled"])
+        self.btn_rootcheck.state(["!disabled"] if self.efi_var.get().strip() in self.snap else ["disabled"])
         self.mark("stickefi", not bad and bool(res))
 
     # ================================================================= 6 USB
@@ -907,7 +969,8 @@ class App(tk.Tk):
                   'top=$(tar -tzf "$bk" | head -1 | cut -d/ -f1); '
                   '[ "$top" = "$name" ] || { echo "✗ backup holds $top/, expected $name/"; exit 1; }; '
                   'rm -rf "$efi/OC"; tar -xzf "$bk" -C "$parent"; echo "✓ restored $efi from $(basename "$bk")"')
-        self.run_steps("Restoring", [as_root(["bash", "-c", script, "restore", efi, sel[0]])], done=lambda: setattr(self, "efi_result", []))
+        self.run_steps("Restoring", [as_root(["bash", "-c", script, "restore", efi, sel[0]])],
+                       done=lambda: (setattr(self, "efi_result", []), self.forget_efi_copy(efi)))
 
     # ================================================================= running commands
     def run_steps(self, title, cmds, done=None, stdin=None):
@@ -998,11 +1061,15 @@ class App(tk.Tk):
         if have("xdg-open"):
             subprocess.Popen(["xdg-open", p], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=child_env())
 
+    def cleanup(self):
+        for d in self.snap.values():
+            shutil.rmtree(d, ignore_errors=True)
+
     def on_close(self):
         if self.busy and not messagebox.askyesno(APP, "A step is still running (the stick may be half-written). Quit anyway?\n\n"
                                                  "A stick can be built again; downloads resume where they stopped."):
             return
-        self.destroy()
+        self.cleanup(); self.destroy()
 
 
 def main():
@@ -1019,7 +1086,16 @@ def main():
         i = sys.argv.index("--check-efi")
         efi = sys.argv[i + 1] if len(sys.argv) > i + 1 else guess_efi()[0]
         mod = load_check_efi(os.path.join(kit_dir(), "tahoe", "check_efi.py"))
-        res = mod.check(efi)
+        view = efi
+        if efi and root_only(efi) and os.geteuid() != 0:   # read it through pkexec, as the window does
+            view = tempfile.mkdtemp(prefix="osxloq-efi-")
+            r = subprocess.run(as_root(["bash", os.path.join(kit_dir(), "tahoe", "read-efi.sh"), efi, view, user_info()[0]]),
+                               env=child_env())
+            if r.returncode != 0:
+                shutil.rmtree(view, ignore_errors=True); print(f"✗ could not read {efi} (root-only)"); sys.exit(1)
+        res = mod.check(view)
+        if view != efi:
+            shutil.rmtree(view, ignore_errors=True); res.insert(0, ("ok", f"{efi} is root-only: read with your password"))
         for lvl, msg in res:
             print({"ok": "✓", "warn": "!", "bad": "✗"}[lvl], msg)
         sys.exit(1 if any(l == "bad" for l, _ in res) else 0)

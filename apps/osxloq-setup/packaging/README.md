@@ -40,9 +40,17 @@ prints what it found.
 
 ## Notes
 
-- The kits are unpacked to `~/.local/share/osxloq-setup/kit-2.0.2/` (`opencore/` and `tahoe/`) and refreshed when the
+- The kits are unpacked to `~/.local/share/osxloq-setup/kit-2.0.3/` (`opencore/` and `tahoe/`) and refreshed when the
   app's copy changes. Your compiled SSDTs and downloads stay there between runs.
 - Without the window: `osxloq-setup --check-efi /efi/EFI` runs the Stick EFI check; the kits' scripts work on their own
   (`opencore-kit/install-into-efi.sh`, `tahoe-kit/make-tahoe-usb.sh` in github.com/Howarddj/osxLOQ).
 - `osxloq-setup --check-python` shows whether the system python3 can read plists (the kits need it).
 - Built for x86-64 Linux; needs glibc 2.35 or newer.
+
+## Root-only EFI partitions and sudo
+
+Run the app as yourself, not with sudo. Many distributions mount the EFI partition so that only root can read it
+(`umask=0077`). The app then asks for your password once (polkit, the same prompt as for installs) and makes a private
+copy of what it checks — OpenCore's config, kexts, drivers, SSDTs and the boot loader — in a folder only you can read;
+nothing on the EFI changes, installs and stick builds still use the real EFI, and the copy is deleted when the app
+closes. Started with sudo or pkexec anyway, the app still follows your desktop's light/dark mode and theme.

@@ -6,9 +6,9 @@ name: Linux apps
 on:
   push:
     branches: [main]
-    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', '.github/workflows/apps.yml']
+    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', '.github/workflows/apps.yml']
   pull_request:
-    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', '.github/workflows/apps.yml']
+    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', '.github/workflows/apps.yml']
   release:
     types: [published]
   workflow_dispatch:
@@ -40,6 +40,12 @@ jobs:
 
       - name: System appearance (light/dark, accent, KDE and GTK themes, live switch)
         run: xvfb-run -a -s "-screen 0 1280x860x24" python3 ci/test-theme.py . apps/dist/screens/theme 2>&1 | tee test-theme.log
+
+      - name: Root-only EFI and sudo
+        run: |
+          d="$GITHUB_WORKSPACE"; while [ "$d" != / ]; do chmod o+x "$d"; d=$(dirname "$d"); done; chmod -R o+rX "$GITHUB_WORKSPACE"
+          sudo useradd -m osxdesk && echo "osxdesk ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/osxdesk >/dev/null
+          sudo PYTHON="$(command -v python3)" ci/test-root.sh . osxdesk
 
       - uses: actions/upload-artifact@v4
         if: always()

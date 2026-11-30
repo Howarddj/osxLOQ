@@ -8,13 +8,15 @@ Sources, best first:
   4. the GTK 3 theme's gtk.css / gtk-dark.css (@define-color theme_bg_color …) for non-Adwaita themes
   5. GTK_THEME=Name:dark
 Live changes arrive through the portal's SettingChanged signal (gdbus monitor); without gdbus the settings are polled.
+Run as root for a user (sudo, pkexec: SUDO_UID / PKEXEC_UID), everything is read as that user: gdbus and gsettings run
+as them on their session bus, kdeglobals and GTK themes come from their home, the desktop from their session.
 
     theme = Theme(root)                 # reads the desktop, fills theme.c (colours) and theme.fonts()
     theme.style_ttk(scale)              # clam-based ttk styles in those colours
     theme.follow(on_change)             # restyle live; on_change() re-applies app-specific styles
 Tk (non-ttk) widgets are recoloured by value: every palette entry is unique, so each old colour maps to one new one.
 """
-import colorsys, configparser, glob, os, re, shutil, subprocess, threading
+import colorsys, configparser, glob, os, pwd, re, shutil, subprocess, threading
 
 _LIB_VARS = ("LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONHOME", "PYTHONPATH", "TCL_LIBRARY", "TK_LIBRARY")
 PORTAL = ["--session", "--dest", "org.freedesktop.portal.Desktop", "--object-path", "/org/freedesktop/portal/desktop"]
@@ -23,21 +25,76 @@ GNOME_ACCENTS = {"blue": "#3584e4", "teal": "#2190a4", "green": "#3a944a", "yell
 DEFAULT_ACCENT = "#3584e4"
 
 
+def desktop_user():
+    """The desktop's user when we run as root for someone (sudo, pkexec), else None."""
+    if os.geteuid() != 0:
+        return None
+    uid = os.environ.get("PKEXEC_UID") or os.environ.get("SUDO_UID")
+    try:
+        return pwd.getpwuid(int(uid)) if uid and int(uid) != 0 else None
+    except (KeyError, ValueError):
+        return None
+
+
+def _home():
+    u = desktop_user()
+    return u.pw_dir if u else os.path.expanduser("~")
+
+
 def _env():
     # a PyInstaller onefile app points LD_LIBRARY_PATH at its bundled libraries; gdbus/gsettings need the system's
     e = dict(os.environ)
     for k in _LIB_VARS:
         e.pop(k, None); e.pop(k + "_ORIG", None)
+    u = desktop_user()
+    if u:   # the user's session: their bus (the portal, dconf) and home
+        run_dir = f"/run/user/{u.pw_uid}"
+        e.update(HOME=u.pw_dir, USER=u.pw_name, LOGNAME=u.pw_name, XDG_RUNTIME_DIR=run_dir,
+                 DBUS_SESSION_BUS_ADDRESS=f"unix:path={run_dir}/bus")
+        for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+            e.pop(k, None)
     return e
+
+
+def _as_user(cmd):
+    u = desktop_user()
+    if not u:
+        return cmd
+    if shutil.which("setpriv"):
+        return ["setpriv", f"--reuid={u.pw_uid}", f"--regid={u.pw_gid}", "--init-groups", "--"] + cmd
+    if shutil.which("runuser"):
+        return ["runuser", "-u", u.pw_name, "--"] + cmd
+    return ["sudo", "-u", u.pw_name] + cmd
 
 
 def _out(cmd, timeout=2):
     if not shutil.which(cmd[0]):
         return ""
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=_env()).stdout.strip()
+        return subprocess.run(_as_user(cmd), capture_output=True, text=True, timeout=timeout, env=_env()).stdout.strip()
     except Exception:
         return ""
+
+
+def _session_desktop():
+    """XDG_CURRENT_DESKTOP, or — when sudo dropped it — the desktop of the user's own session processes."""
+    d = os.environ.get("XDG_CURRENT_DESKTOP", "") + ":" + os.environ.get("DESKTOP_SESSION", "")
+    if d.strip(":") or not desktop_user():
+        return d
+    uid = desktop_user().pw_uid
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            if os.stat(f"/proc/{pid}").st_uid != uid:
+                continue
+            env = open(f"/proc/{pid}/environ", "rb").read().split(b"\0")
+        except OSError:
+            continue
+        for kv in env:
+            if kv.startswith(b"XDG_CURRENT_DESKTOP="):
+                return kv.split(b"=", 1)[1].decode(errors="replace")
+    return d
 
 
 # ------------------------------------------------------------------------------------------------- colour maths
@@ -136,7 +193,7 @@ def _font(spec):
 
 def _kde():
     """Colours and fonts from kdeglobals, if this is (or was) a Plasma session."""
-    cfg = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "kdeglobals")
+    cfg = os.path.join((None if desktop_user() else os.environ.get("XDG_CONFIG_HOME")) or os.path.join(_home(), ".config"), "kdeglobals")
     if not os.path.isfile(cfg):
         return None
     p = configparser.ConfigParser(interpolation=None, strict=False)
@@ -174,7 +231,8 @@ def _gtk_css(name, dark):
     """@define-color values of a GTK 3 theme (None for Adwaita, which is built into GTK)."""
     if not name or name.lower().startswith(("adwaita", "default")):
         return None
-    dirs = [os.path.expanduser("~/.themes"), os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "themes")]
+    dirs = [os.path.join(_home(), ".themes"),
+            os.path.join((None if desktop_user() else os.environ.get("XDG_DATA_HOME")) or os.path.join(_home(), ".local", "share"), "themes")]
     dirs += [os.path.join(d, "themes") for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
     for d in dirs:
         for f in (["gtk-dark.css", "gtk.css"] if dark else ["gtk.css"]):
@@ -205,7 +263,7 @@ def read_appearance():
     m = re.search(r"\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\s*\)", o)
     if m and all(0 <= float(x) <= 1 for x in m.groups()):
         a["accent"] = _hex(*(float(x) * 255 for x in m.groups())); a["source"].append("portal accent")
-    desk = (os.environ.get("XDG_CURRENT_DESKTOP", "") + ":" + os.environ.get("DESKTOP_SESSION", "")).lower()
+    desk = _session_desktop().lower()
     gtk_theme = ""
     if shutil.which("gsettings"):
         if a["dark"] is None:
@@ -469,7 +527,7 @@ class Theme:
 
     def _monitor(self):
         try:
-            self._watch = subprocess.Popen(["gdbus", "monitor"] + PORTAL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            self._watch = subprocess.Popen(_as_user(["gdbus", "monitor"] + PORTAL), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                            text=True, env=_env())
             for line in self._watch.stdout:
                 if "SettingChanged" in line:
