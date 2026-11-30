@@ -43,7 +43,7 @@ jobs:
 
       - name: Root-only EFI and sudo
         run: |
-          d="$GITHUB_WORKSPACE"; while [ "$d" != / ]; do chmod o+x "$d"; d=$(dirname "$d"); done; chmod -R o+rX "$GITHUB_WORKSPACE"
+          d="$GITHUB_WORKSPACE"; while [ "$d" != / ]; do sudo chmod o+x "$d"; d=$(dirname "$d"); done; chmod -R o+rX "$GITHUB_WORKSPACE"
           sudo useradd -m osxdesk && echo "osxdesk ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/osxdesk >/dev/null
           sudo PYTHON="$(command -v python3)" ci/test-root.sh . osxdesk
 
