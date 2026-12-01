@@ -72,10 +72,12 @@ GUID = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
 
 # Settings from the tested reference (nullarc hardware/Sample.plist): reported, not changed.
 REFERENCE = {
-    ("Booter", "Quirks", "AvoidRuntimeDefrag"): True, ("Booter", "Quirks", "DevirtualiseMmio"): True,
+    # DevirtualiseMmio and SetupVirtualMap stay off: on the Lenovo LOQ (7840HS) DevirtualiseMmio unmaps the flash the
+    # firmware's NVRAM runtime code uses (0xFFF8xxxx), and macOS panics with a page fault when Lilu first reads NVRAM
+    ("Booter", "Quirks", "AvoidRuntimeDefrag"): True, ("Booter", "Quirks", "DevirtualiseMmio"): False,
     ("Booter", "Quirks", "EnableSafeModeSlide"): True, ("Booter", "Quirks", "EnableWriteUnprotector"): False,
     ("Booter", "Quirks", "ProvideCustomSlide"): True, ("Booter", "Quirks", "RebuildAppleMemoryMap"): True,
-    ("Booter", "Quirks", "SetupVirtualMap"): True, ("Booter", "Quirks", "SyncRuntimePermissions"): True,
+    ("Booter", "Quirks", "SetupVirtualMap"): False, ("Booter", "Quirks", "SyncRuntimePermissions"): True,
     ("Booter", "Quirks", "ResizeAppleGpuBars"): -1,
     ("Kernel", "Quirks", "DisableLinkeditJettison"): True, ("Kernel", "Quirks", "PanicNoKextDump"): True,
     ("Kernel", "Quirks", "LapicKernelPanic"): True, ("Kernel", "Quirks", "XhciPortLimit"): False,
