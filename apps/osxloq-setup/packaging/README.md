@@ -40,7 +40,7 @@ prints what it found.
 
 ## Notes
 
-- The kits are unpacked to `~/.local/share/osxloq-setup/kit-2.0.3/` (`opencore/` and `tahoe/`) and refreshed when the
+- The kits are unpacked to `~/.local/share/osxloq-setup/kit-2.0.4/` (`opencore/` and `tahoe/`) and refreshed when the
   app's copy changes. Your compiled SSDTs and downloads stay there between runs.
 - Without the window: `osxloq-setup --check-efi /efi/EFI` runs the Stick EFI check; the kits' scripts work on their own
   (`opencore-kit/install-into-efi.sh`, `tahoe-kit/make-tahoe-usb.sh` in github.com/Howarddj/osxLOQ).

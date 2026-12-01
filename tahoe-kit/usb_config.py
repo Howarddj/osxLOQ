@@ -14,6 +14,9 @@ only if needed, printed one per line:
   - an HFS+ driver: Apple's recovery image is HFS+, and OpenCore lists it only with one loaded. If OC/Drivers has none
     (OpenHfsPlus.efi or HfsPlus.efi), --hfs is copied there; the driver gets a UEFI -> Drivers entry, switched on
   - UEFI -> ConnectDrivers true (drivers are connected so the file systems appear)
+  - Misc -> Boot -> LauncherOption Disabled: with Full or Short, OpenCore started from the stick rewrites the
+    firmware's "OpenCore" boot option to point at the stick; once the stick is out the firmware drops that option and
+    the internal OpenCore no longer boots (the stick is chosen from the firmware's boot menu, F12, instead)
 """
 import os, plistlib, shutil, sys
 
@@ -59,6 +62,9 @@ def patch(oc, hfs_file=None):
     boot = c.setdefault("Misc", {}).setdefault("Boot", {})
     if boot.get("HideAuxiliary", False) is not False:
         boot["HideAuxiliary"] = False; out.append("HideAuxiliary false: the recovery entry shows without pressing Space")
+    if boot.get("LauncherOption", "Disabled") not in ("Disabled", "System"):
+        out.append(f"LauncherOption {boot['LauncherOption']} -> Disabled: the stick leaves your OpenCore boot option alone")
+        boot["LauncherOption"] = "Disabled"
     sec = c["Misc"].setdefault("Security", {})
     if sec.get("ScanPolicy", 0) != 0:
         out.append(f"ScanPolicy {sec.get('ScanPolicy')} -> 0: OpenCore scans the stick's FAT partition on USB"); sec["ScanPolicy"] = 0

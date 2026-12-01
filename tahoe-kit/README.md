@@ -81,3 +81,13 @@ sudo ./fix-stick.sh /dev/sdX
 ```
 
 or use *Fix stick's OpenCore* on osxLOQ Setup's USB stick page. Pressing Space in the picker also shows hidden entries.
+
+## Booting the stick removes your OpenCore boot option
+
+If your EFI's config has `Misc → Boot → LauncherOption` set to `Full` or `Short`, OpenCore registers itself as the
+firmware's top boot option every time it starts. Started from the stick's copy, it rewrites that option to point at
+the stick; when the stick is removed, the firmware drops the option and your internal OpenCore no longer starts.
+Sticks built now set `LauncherOption` to `Disabled` on the stick's copy only (your EFI keeps `Full`); `fix-stick.sh`
+does the same for an older stick. Start the stick from the firmware's boot menu (F12 on Lenovo). To get the internal
+OpenCore back, boot it once from the firmware's boot menu (with `LauncherOption` `Full` it re-registers itself) or
+add the option with the `efibootmgr` line above.

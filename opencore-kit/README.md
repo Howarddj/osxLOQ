@@ -83,3 +83,11 @@ Everything added only appears under macOS (`_OSI ("Darwin")`); Linux and Windows
 1. Map your USB ports with USBToolBox (it runs on Windows, or in macOS). Put `UTBMap.kext` into `EFI/OC/Kexts` and run the installer again; `UTBDefault` then switches off automatically.
 2. Run `ocvalidate` from your OpenCore release (`Utilities/ocvalidate/ocvalidate.linux`) against `config.plist`.
 3. Remove `-v` from boot-args once it boots cleanly.
+
+## The OpenCore boot option disappeared
+
+`boot-entry.sh EFI_DIR` checks that the firmware has a boot option for `\EFI\OC\OpenCore.efi` on your ESP and
+re-creates it if not (osxLOQ Setup: *Restore boot option* on the OpenCore page). It goes where the stale option was in
+the boot order, or first if there was none. The usual cause is booting a USB OpenCore whose config has
+`LauncherOption` `Full`: it rewrites the option to point at the stick, and the firmware drops it once the stick is
+removed. Sticks built by osxLOQ Setup 2.0.4 or later set `LauncherOption` to `Disabled` on the stick's copy.

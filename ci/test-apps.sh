@@ -7,7 +7,7 @@
 #  - deps.sh: the package manager and package names for Arch, CachyOS, Debian, Ubuntu, Pop!_OS, Fedora, openSUSE;
 #    the copies in opencore-kit/ and tahoe-kit/ are identical
 set -uo pipefail
-R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.0.3
+R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.0.4
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FAILS=0; NN=0
 ok()  { NN=$((NN+1)); printf 'ok    %s\n' "$1"; return 0; }
@@ -60,14 +60,17 @@ o=$(CHECK_EFI_CPUINFO="$T/cpuinfo" python3 "$R/tahoe-kit/check_efi.py" "$T/good/
 
 echo "== a built stick whose OpenCore lists no macOS (fix-stick.sh, usb_config.py)"
 S="$T/stick"; mkdir -p "$S/EFI/OC/Drivers" "$S/com.apple.recovery.boot"
-cp "$T/oc/Docs/Sample.plist" "$S/EFI/OC/config.plist"; cp "$S/EFI/OC/config.plist" "$T/stick-orig.plist"
+python3 -c "
+import plistlib; c=plistlib.load(open('$T/oc/Docs/Sample.plist','rb')); c['Misc']['Boot']['LauncherOption']='Full'
+c['UEFI']['Quirks']['RequestBootVarRouting']=True; plistlib.dump(c, open('$S/EFI/OC/config.plist','wb'))"   # as on a system EFI
+cp "$S/EFI/OC/config.plist" "$T/stick-orig.plist"
 echo d > "$S/com.apple.recovery.boot/BaseSystem.dmg"; echo c > "$S/com.apple.recovery.boot/BaseSystem.chunklist"
 o=$(OC_RELEASE_ZIP="$OCZ" DEPS_YES=1 bash "$R/tahoe-kit/fix-stick.sh" "$S" 2>&1); rc=$?
 c=$(python3 -c "
 import plistlib,sys; c=plistlib.load(open('$S/EFI/OC/config.plist','rb')); d={e['Path']:e['Enabled'] for e in c['UEFI']['Drivers']}
-print(c['Misc']['Boot']['HideAuxiliary'], c['Misc']['Security']['ScanPolicy'], d.get('OpenHfsPlus.efi'), d.get('HfsPlus.efi'))")
-[ $rc = 0 ] && [ "$c" = "False 0 True False" ] && [ -f "$S/EFI/OC/Drivers/OpenHfsPlus.efi" ] && [ "$(cat "$S/com.apple.recovery.boot/.contentDetails")" = "macOS Tahoe Recovery" ] \
-    && ok "fix-stick: recovery shown and named (HideAuxiliary false, ScanPolicy 0, .contentDetails), OpenHfsPlus.efi loaded" || bad "fix-stick (exit $rc): $c" "$o"
+print(c['Misc']['Boot']['HideAuxiliary'], c['Misc']['Security']['ScanPolicy'], d.get('OpenHfsPlus.efi'), d.get('HfsPlus.efi'), c['Misc']['Boot']['LauncherOption'])")
+[ $rc = 0 ] && [ "$c" = "False 0 True False Disabled" ] && [ -f "$S/EFI/OC/Drivers/OpenHfsPlus.efi" ] && [ "$(cat "$S/com.apple.recovery.boot/.contentDetails")" = "macOS Tahoe Recovery" ] \
+    && ok "fix-stick: recovery shown and named (HideAuxiliary false, ScanPolicy 0, .contentDetails), OpenHfsPlus.efi loaded, LauncherOption Full -> Disabled" || bad "fix-stick (exit $rc): $c" "$o"
 unzip -qo "$OCZ" Utilities/ocvalidate/ocvalidate.linux -d "$T/oc"; chmod +x "$T/oc/Utilities/ocvalidate/ocvalidate.linux"
 "$T/oc/Utilities/ocvalidate/ocvalidate.linux" "$S/EFI/OC/config.plist" > "$T/ocv" 2>&1 && ok "fix-stick: ocvalidate 1.0.8 passes" || bad "fix-stick: ocvalidate" "$(tail -5 "$T/ocv")"
 o=$(OC_RELEASE_ZIP="$OCZ" bash "$R/tahoe-kit/fix-stick.sh" "$S" 2>&1)
@@ -76,6 +79,30 @@ o=$(OC_RELEASE_ZIP="$OCZ" bash "$R/tahoe-kit/fix-stick.sh" "$S" 2>&1)
 rm "$S/com.apple.recovery.boot/BaseSystem.dmg"
 o=$(OC_RELEASE_ZIP="$OCZ" bash "$R/tahoe-kit/fix-stick.sh" "$S" 2>&1); [ $? != 0 ] && grep -q "no recovery image" <<<"$o" \
     && ok "fix-stick: a stick without the recovery image is reported, not 'fixed'" || bad "fix-stick without recovery" "$o"
+
+echo "== the firmware's OpenCore boot option (boot-entry.sh)"
+B="$T/be"; mkdir -p "$B/EFI/OC"; : > "$B/EFI/OC/OpenCore.efi"
+cat > "$B/ebm" <<'EOS'
+#!/bin/bash
+S=$STATE; order() { sed -n 's/^order //p' "$S"; }
+show() { echo "BootOrder: $(order)"; grep -P '^\d{4}\t' "$S" | while IFS=$'\t' read -r n l p; do printf 'Boot%s* %s\t%s\n' "$n" "$l" "$p"; done; }
+case "$1" in
+  -v|"") show;;
+  --create) shift; while [ $# -gt 0 ]; do case $1 in --part) pt=$2; shift;; --label) l=$2; shift;; --loader) lo=$2; shift;; esac; shift; done
+     n=$(printf '%04d' $(( $(grep -cP '^\d{4}\t' "$S") + 3 ))); printf '%s\t%s\tHD(%s,GPT,aaaa-bbbb)/File(%s)\n' "$n" "$l" "$pt" "$lo" >> "$S"
+     o=$(order); sed -i '/^order /d' "$S"; echo "order $n${o:+,$o}" >> "$S";;
+  --bootorder) sed -i '/^order /d' "$S"; echo "order $2" >> "$S";;
+esac
+EOS
+chmod +x "$B/ebm"
+printf 'order 0002,0001\n0001\tLinux Boot Manager\tHD(1,GPT,aaaa-bbbb)/File(\\EFI\\systemd\\systemd-bootx64.efi)\n0002\tOpenCore\tUSB(1,0)/HD(1,GPT,cccc)/File(\\EFI\\OC\\OpenCore.efi)\n' > "$B/state"
+be() { STATE="$B/state" EFIBOOTMGR="$B/ebm" BOOT_ENTRY_DEV=/dev/nvme0n1p1 BOOT_ENTRY_PARTUUID=aaaa-bbbb bash "$R/opencore-kit/boot-entry.sh" "$B/EFI" "$@" 2>&1; }
+o=$(be --check); [ $? = 2 ] && grep -q "USB(1,0)" <<<"$o" && ok "boot-entry: an OpenCore option left pointing at a removed stick is not taken for yours" || bad "boot-entry --check" "$o"
+o=$(be); ord=$(STATE="$B/state" "$B/ebm" | sed -n 's/^BootOrder: //p')
+[ "$ord" = "0005,0001" ] && grep -qP '^0005\tOpenCore\tHD\(1,GPT,aaaa-bbbb\)' "$B/state" \
+    && ok "boot-entry: OpenCore option re-created on the ESP, in the stale one's place (BootOrder $ord)" || bad "boot-entry create ($ord)" "$o"
+o=$(be); n=$(grep -c "OpenCore" "$B/state")
+[ $? = 0 ] && grep -q "has an OpenCore boot option" <<<"$o" && [ "$n" = 2 ] && ok "boot-entry: a second run finds it and adds nothing" || bad "boot-entry second run" "$o"
 
 echo "== deps.sh"
 cmp -s "$R/opencore-kit/deps.sh" "$R/tahoe-kit/deps.sh" && ok "opencore-kit/deps.sh = tahoe-kit/deps.sh" || bad "the two deps.sh differ"

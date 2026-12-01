@@ -23,7 +23,7 @@ import systheme  # noqa: E402
 from tkinter import ttk, filedialog, messagebox
 
 APP = "osxLOQ Setup"
-VERSION = "2.0.3"
+VERSION = "2.0.4"
 MIN_SIZE = 28_000_000_000
 # tool -> what it is for (package names per distribution come from deps.sh)
 TOOLS = [("python3", "config.plist, Apple's catalog"), ("iasl", "compiling the SSDTs"), ("lspci", "hardware check"),
@@ -511,6 +511,7 @@ class App(tk.Tk):
         ttk.Button(row, text="Preview changes", command=lambda: self.install(dry=True)).pack(side="left")
         self.btn_install = ttk.Button(row, text="Install into EFI", style="Accent.TButton", command=lambda: self.install(dry=False))
         self.btn_install.pack(side="left", padx=8)
+        ttk.Button(row, text="Restore boot option", command=self.boot_entry).pack(side="left")
         ttk.Button(row, text="Next: installer USB →", command=lambda: self.show("version")).pack(side="right")
         res = self.card(f, fill="both", expand=True, pady=(10, 0))
         ttk.Label(res, text="Changes", style="H2.TLabel").pack(anchor="w", pady=(0, 6))
@@ -520,6 +521,14 @@ class App(tk.Tk):
         self.changes.insert("1.0", "Run “Preview changes” to see exactly what will be changed.")
         for tag, col in (("ok", self.c["ok"]), ("warn", self.c["warn"]), ("bad", self.c["bad"])):
             self.changes.tag_configure(tag, foreground=col)
+
+    def boot_entry(self):
+        """The firmware's "OpenCore" boot option: re-created if it's missing (e.g. a USB OpenCore with LauncherOption
+        Full rewrote it to the stick, and the firmware dropped it once the stick was removed)."""
+        efi = self.efi_var.get().strip()
+        if not efi:
+            return
+        self.run_steps("OpenCore boot option", [as_root(["bash", os.path.join(self.ockit, "boot-entry.sh"), efi])])
 
     def pick_efi(self):
         d = filedialog.askdirectory(title="Choose the EFI folder (contains OC/)", initialdir=self.efi_var.get() or "/")
@@ -707,8 +716,9 @@ class App(tk.Tk):
         ttk.Button(row, text="Refresh", command=self.refresh_disks).pack(side="left")
         ttk.Button(row, text="Fix stick's OpenCore", command=self.fix_stick).pack(side="left", padx=8)
         self.wrap_label(card, "Fix stick's OpenCore: for a stick that's already built but whose OpenCore shows no macOS "
-                        "entry. It makes the recovery visible (HideAuxiliary, ScanPolicy) and adds an HFS+ driver if the stick "
-                        "has none. Nothing is erased; the installer on the stick stays.").pack(anchor="w", fill="x", pady=(6, 0))
+                        "entry, or that removes your OpenCore boot option when it boots. It makes the recovery visible "
+                        "(HideAuxiliary, ScanPolicy), adds an HFS+ driver if the stick has none and stops the stick from "
+                        "rewriting the boot option (LauncherOption). Nothing is erased; the installer on the stick stays.").pack(anchor="w", fill="x", pady=(6, 0))
 
     def refresh_disks(self):
         t = self.usb_tree; t.delete(*t.get_children())
