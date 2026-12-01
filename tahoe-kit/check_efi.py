@@ -53,6 +53,23 @@ def rtw89_card():
     return None
 
 
+# Intel Macs macOS 26 boots on: boot.efi stops other models with the prohibited sign, before any verbose text
+TAHOE_MODELS = {"iMac20,1", "iMac20,2", "MacPro7,1", "MacBookPro16,1", "MacBookPro16,2", "MacBookPro16,4"}
+TAHOE_KERNEL = (25, 0, 0)   # Darwin 25 = macOS 26
+
+
+def kver(s):
+    try:
+        return tuple(int(x) for x in (s or "").split(".")[:3])
+    except ValueError:
+        return None
+
+
+def applies(p, k=TAHOE_KERNEL):
+    lo, hi = kver(p.get("MinKernel")), kver(p.get("MaxKernel"))
+    return (not lo or lo <= k) and (not hi or k <= hi + (99,) * (3 - len(hi)))
+
+
 def check(efi, cores=None):
     res = []
     add = lambda lvl, msg: res.append((lvl, msg))
@@ -80,6 +97,9 @@ def check(efi, cores=None):
         family = [p for p in patches if "_cpuid_set_cpufamily" in str(p.get("Comment", ""))]
         if not core_p or not family:
             add("bad", "no AMD_Vanilla kernel patches: macOS stops early on an AMD CPU (run the OpenCore step first)")
+        elif not [p for p in core_p if applies(p)] or not [p for p in family if applies(p)]:
+            add("bad", "the AMD_Vanilla patches stop at MaxKernel " + max((p.get("MaxKernel") or "?") for p in core_p)
+                + ": none applies to macOS 26 (Darwin 25); update them (run the OpenCore step with this kit)")
         else:
             vals = {bytes(p.get("Replace", b"\0\0"))[1] for p in core_p if len(bytes(p.get("Replace", b""))) > 1}
             if ncores and vals != {ncores}:
@@ -88,6 +108,12 @@ def check(efi, cores=None):
                 add("ok", f"AMD_Vanilla kernel patches ({len(patches)} enabled), core count {sorted(vals)[0] if vals else '?'}")
         if not cfg.get("Kernel", {}).get("Quirks", {}).get("ProvideCurrentCpuInfo"):
             add("warn", "Kernel -> Quirks -> ProvideCurrentCpuInfo is off (AMD needs it on macOS 13+)")
+    model = cfg.get("PlatformInfo", {}).get("Generic", {}).get("SystemProductName", "")
+    if model in TAHOE_MODELS:
+        add("ok", f"SMBIOS {model}: macOS 26 boots on it")
+    else:
+        add("bad", f"SMBIOS {model or 'unset'}: macOS 26 refuses it (the prohibited sign, with no verbose text). Use "
+                   "MacBookPro16,1 (osxLOQ's choice), with new serial numbers from GenSMBIOS")
     for k in ("Lilu.kext", "VirtualSMC.kext"):
         add("ok" if on.get(k) else "bad", f"{k} {'enabled' if on.get(k) else 'missing or disabled in Kernel -> Add'}")
     missing = []

@@ -91,3 +91,11 @@ Sticks built now set `LauncherOption` to `Disabled` on the stick's copy only (yo
 does the same for an older stick. Start the stick from the firmware's boot menu (F12 on Lenovo). To get the internal
 OpenCore back, boot it once from the firmware's boot menu (with `LauncherOption` `Full` it re-registers itself) or
 add the option with the `efibootmgr` line above.
+
+## A black screen, then the prohibited sign (no verbose text)
+
+That is Apple's `boot.efi` refusing to start macOS; it happens before the kernel, so `-v` shows nothing. On this
+laptop the usual cause is the SMBIOS: macOS 26 only boots as `iMac20,1`, `iMac20,2`, `MacPro7,1`, `MacBookPro16,1`,
+`MacBookPro16,2` or `MacBookPro16,4`. Set `PlatformInfo → Generic → SystemProductName` to `MacBookPro16,1` and generate
+new serials for it with GenSMBIOS, then rebuild or fix the stick. The Stick EFI check reports an unsupported model, and
+AMD_Vanilla patches too old for macOS 26 (a `MaxKernel` below 25).

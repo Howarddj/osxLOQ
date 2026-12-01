@@ -7,7 +7,7 @@
 #  - deps.sh: the package manager and package names for Arch, CachyOS, Debian, Ubuntu, Pop!_OS, Fedora, openSUSE;
 #    the copies in opencore-kit/ and tahoe-kit/ are identical
 set -uo pipefail
-R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.0.4
+R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.0.5
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FAILS=0; NN=0
 ok()  { NN=$((NN+1)); printf 'ok    %s\n' "$1"; return 0; }
@@ -49,12 +49,23 @@ printf 'vendor_id\t: AuthenticAMD\ncpu cores\t: 8\n' > "$T/cpuinfo"
 for e in good sample; do mkdir -p "$T/$e/EFI/OC/Kexts" "$T/$e/EFI/OC/ACPI"; : > "$T/$e/EFI/OC/OpenCore.efi"; cp "$T/oc/Docs/Sample.plist" "$T/$e/EFI/OC/config.plist"; done
 cp -R "$R"/opencore-kit/EFI-additions/OC/Kexts/* "$T/good/EFI/OC/Kexts/"; : > "$T/good/EFI/OC/ACPI/SSDT-EC.aml"
 python3 "$R/opencore-kit/update_config.py" "$T/good/EFI" --cores 8 --realtek-wifi no --intel-wifi no > "$T/uc.log" 2>&1 || bad "update_config.py on the test EFI" "$(tail "$T/uc.log")"
+smbios() { python3 -c "import plistlib,sys; p=sys.argv[1]; c=plistlib.load(open(p,'rb')); c['PlatformInfo']['Generic']['SystemProductName']=sys.argv[2]; plistlib.dump(c,open(p,'wb'))" "$@"; }
+smbios "$T/good/EFI/OC/config.plist" MacBookPro16,1   # the user's own SMBIOS (GenSMBIOS); Sample.plist has an older model
 grep -q "switched on SSDT-EC.aml" "$T/uc.log" && ok "update_config switches on SSDT-EC.aml that Sample.plist lists disabled" || bad "SSDT-EC switched on" "$(grep -i acpi "$T/uc.log")"
 o=$(CHECK_EFI_CPUINFO="$T/cpuinfo" XDG_DATA_HOME="$X" "$B" --check-efi "$T/good/EFI" 2>&1); rc=$?
 [ $rc = 0 ] && ! grep -q "^✗" <<<"$o" && ok "--check-efi: the kit-prepared EFI is ready" || bad "--check-efi good (exit $rc)" "$o"
 o=$(CHECK_EFI_CPUINFO="$T/cpuinfo" XDG_DATA_HOME="$X" "$B" --check-efi "$T/sample/EFI" 2>&1); rc=$?
 [ $rc = 1 ] && grep -q "no AMD_Vanilla kernel patches" <<<"$o" && grep -q "missing from OC/Kexts" <<<"$o" \
     && ok "--check-efi: an EFI without the AMD patches and kexts is refused" || bad "--check-efi sample (exit $rc)" "$o"
+grep -q "SMBIOS iMac19,1: macOS 26 refuses it" <<<"$o" && ok "--check-efi: an SMBIOS macOS 26 refuses (prohibited sign) is reported" \
+    || bad "--check-efi unsupported SMBIOS" "$(grep SMBIOS <<<"$o")"
+cp -R "$T/good" "$T/oldamd"; python3 -c "
+import plistlib,sys; p=sys.argv[1]; c=plistlib.load(open(p,'rb'))
+for x in c['Kernel']['Patch']:
+    if x.get('MaxKernel') in ('25.99.99', ''): x['MaxKernel'] = '24.99.99'
+plistlib.dump(c,open(p,'wb'))" "$T/oldamd/EFI/OC/config.plist"
+o=$(CHECK_EFI_CPUINFO="$T/cpuinfo" python3 "$R/tahoe-kit/check_efi.py" "$T/oldamd/EFI" 2>&1); rc=$?
+[ $rc = 1 ] && grep -q "none applies to macOS 26" <<<"$o" && ok "check_efi.py: AMD patches that stop before macOS 26 are refused" || bad "old AMD patches" "$o"
 o=$(CHECK_EFI_CPUINFO="$T/cpuinfo" python3 "$R/tahoe-kit/check_efi.py" "$T/good/EFI" --cores 16 2>&1); rc=$?
 [ $rc = 1 ] && grep -q "this CPU has 16" <<<"$o" && ok "check_efi.py: a wrong core count is refused" || bad "core count mismatch" "$o"
 

@@ -26,6 +26,7 @@ unzip -p "$OCZ" Docs/Sample.plist > "$E/OC/config.plist"; : > "$E/OC/OpenCore.ef
 unzip -p "$OCZ" X64/EFI/BOOT/BOOTx64.efi > "$E/BOOT/BOOTx64.efi"; head -c 3000000 /dev/zero > "$E/OC/Resources/Image/big.icns"
 cp -R "$R"/opencore-kit/EFI-additions/OC/Kexts/* "$E/OC/Kexts/"
 python3 "$R/opencore-kit/update_config.py" "$E" --cores 8 --realtek-wifi no --intel-wifi no >/dev/null || bad "prepare the EFI"
+python3 -c "import plistlib,sys; p=sys.argv[1]; c=plistlib.load(open(p,'rb')); c['PlatformInfo']['Generic']['SystemProductName']='MacBookPro16,1'; plistlib.dump(c,open(p,'wb'))" "$E/OC/config.plist"
 chown -R root:root "$ESP"; chmod -R go-rwx "$ESP"; chmod 711 "$T"
 printf 'vendor_id\t: AuthenticAMD\ncpu cores\t: 8\n' > "$T/cpuinfo"; chmod 644 "$T/cpuinfo"
 before=$(cd "$ESP" && find . -type f -exec sha256sum {} + | sort | sha256sum)
