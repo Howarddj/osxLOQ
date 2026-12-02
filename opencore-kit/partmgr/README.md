@@ -1,6 +1,7 @@
 # Partition Manager (PartMgr.efi)
 
-A GParted-style partition editor that runs from the OpenCore picker. Source, tests and releases:
+A GParted-style partition editor that runs from the OpenCore picker; it also resizes FAT32 and ext2/3/4 partitions with
+their file systems. Source, tests and releases:
 **[Howarddj/opencore-partmgr](https://github.com/Howarddj/opencore-partmgr)**.
 
 This folder pins the release the kit uses (`fetch-partmgr.sh`: version + SHA-256). `install-into-efi.sh` downloads it,
