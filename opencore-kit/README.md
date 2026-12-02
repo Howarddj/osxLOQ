@@ -84,6 +84,16 @@ Everything added only appears under macOS (`_OSI ("Darwin")`); Linux and Windows
 2. Run `ocvalidate` from your OpenCore release (`Utilities/ocvalidate/ocvalidate.linux`) against `config.plist`.
 3. Remove `-v` from boot-args once it boots cleanly.
 
+## Partition Manager in the OpenCore picker
+
+`install-into-efi.sh` also adds **Partition Manager** to the OpenCore picker. It's a GParted-style partition editor
+built into OpenCore ([Howarddj/opencore-partmgr](https://github.com/Howarddj/opencore-partmgr), 100 KB in
+`EFI/OC/Tools`, fetched pinned by `partmgr/fetch-partmgr.sh`), so you can create, delete, resize, retype and
+format (FAT32) GPT partitions before any OS starts. Changes are queued and written only when you Apply.
+Shrinking stops at the size of the file system inside, and OpenCore's own partition is protected. It doesn't resize
+file systems: shrink or grow those from their own OS. Details: [its README](https://github.com/Howarddj/opencore-partmgr#readme). Leave it out
+with `--no-partmgr`.
+
 ## The OpenCore boot option disappeared
 
 `boot-entry.sh EFI_DIR` checks that the firmware has a boot option for `\EFI\OC\OpenCore.efi` on your ESP and

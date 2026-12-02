@@ -7,7 +7,7 @@
 #  - deps.sh: the package manager and package names for Arch, CachyOS, Debian, Ubuntu, Pop!_OS, Fedora, openSUSE;
 #    the copies in opencore-kit/ and tahoe-kit/ are identical
 set -uo pipefail
-R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.0.6
+R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.1.0
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FAILS=0; NN=0
 ok()  { NN=$((NN+1)); printf 'ok    %s\n' "$1"; return 0; }
@@ -40,6 +40,9 @@ for pair in "opencore:opencore-kit" "tahoe:tahoe-kit"; do
         && ok "unpacked kit/$sub = $repo/" || bad "unpacked kit/$sub = $repo/" "$(head -5 "$T/kd")"
 done
 [ -x "$K/opencore/install-into-efi.sh" ] && [ -x "$K/tahoe/make-tahoe-usb.sh" ] && ok "kit scripts executable" || bad "kit scripts executable"
+PM=$(sed -n 's/^SHA256=//p' "$R/opencore-kit/partmgr/fetch-partmgr.sh")
+[ -f "$K/opencore/partmgr/PartMgr.efi" ] && [ "$(sha256sum "$K/opencore/partmgr/PartMgr.efi" | cut -d' ' -f1)" = "$PM" ] \
+    && ok "PartMgr.efi bundled (pinned release, SHA-256 matches)" || bad "PartMgr.efi bundled" "$(ls -l "$K/opencore/partmgr" 2>&1)"
 
 echo "== --check-efi"
 OCZ=${OC_CACHE:-$T}/OpenCore-1.0.8-RELEASE.zip

@@ -114,7 +114,7 @@ jobs:
   opencore-kit:
     # the kit runs on Arch Linux: test it on Linux (cheaper minutes than the Macs)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Cache downloads (OpenCore release, AirPort_RTW89, Wi-Fi stack)
@@ -124,6 +124,8 @@ jobs:
           key: kit-downloads-${{ hashFiles('opencore-kit/wifi/fetch-realtek-wifi.sh', 'ci/test-realtek-wifi.sh') }}
       - name: Realtek Wi-Fi option (RTL8852BE) on a scratch EFI + ocvalidate
         run: sudo -E env RTW_CACHE="$PWD/.dl" OC_CACHE="$PWD/.dl" ci/test-realtek-wifi.sh . 2>&1 | tee realtek-wifi.log
+      - name: Partition Manager (PartMgr.efi) in QEMU/OVMF and inside OpenCore
+        run: sudo -E env OC_CACHE="$PWD/.dl" ci/test-partmgr.sh . 2>&1 | tee partmgr.log
       - name: Fix cache ownership
         if: always()
         run: sudo chown -R "$(id -u)" .dl 2>/dev/null || true
@@ -131,7 +133,9 @@ jobs:
         if: always()
         with:
           name: opencore-kit-logs-${{ github.sha }}
-          path: realtek-wifi.log
+          path: |
+            realtek-wifi.log
+            partmgr.log
           retention-days: 14
 
   usb-postinstall:
