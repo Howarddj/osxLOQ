@@ -7,7 +7,7 @@
 #  - deps.sh: the package manager and package names for Arch, CachyOS, Debian, Ubuntu, Pop!_OS, Fedora, openSUSE;
 #    the copies in opencore-kit/ and tahoe-kit/ are identical
 set -uo pipefail
-R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.4.0
+R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.5.0
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FAILS=0; NN=0
 ok()  { NN=$((NN+1)); printf 'ok    %s\n' "$1"; return 0; }
@@ -93,6 +93,56 @@ o=$(OC_RELEASE_ZIP="$OCZ" bash "$R/tahoe-kit/fix-stick.sh" "$S" 2>&1)
 rm "$S/com.apple.recovery.boot/BaseSystem.dmg"
 o=$(OC_RELEASE_ZIP="$OCZ" bash "$R/tahoe-kit/fix-stick.sh" "$S" 2>&1); [ $? != 0 ] && grep -q "no recovery image" <<<"$o" \
     && ok "fix-stick: a stick without the recovery image is reported, not 'fixed'" || bad "fix-stick without recovery" "$o"
+
+echo "== macOS Tahoe fixes (update_config.py --tahoe-fixes)"
+TF="$T/tahoe"; cp -R "$T/good" "$TF"; : > "$TF/EFI/OC/ACPI/SSDT-HPET.aml"
+python3 -c "
+import plistlib,sys; p=sys.argv[1]; c=plistlib.load(open(p,'rb'))
+g=c['PlatformInfo']['Generic']; g.update(SystemProductName='MacBookPro16,3', SystemSerialNumber='C02DRSZDP3XY', MLB='M0000000000000001',
+    SystemUUID='00000000-0000-0000-0000-000000000000', ROM=bytes(6))
+c['Booter']['Quirks'].update(DevirtualiseMmio=True, SetupVirtualMap=True, EnableWriteUnprotector=True)
+c['Kernel']['Quirks']['ProvideCurrentCpuInfo']=False; c['UEFI']['APFS']['EnableJumpstart']=False
+c['ACPI']['Add'].append({'Comment':'SSDT-HPET','Enabled':True,'Path':'SSDT-HPET.aml'})
+c['NVRAM']['Delete']['7C436110-AB2A-4BBB-A880-FE41995C9F82']=[]
+plistlib.dump(c,open(p,'wb'))" "$TF/EFI/OC/config.plist"
+mkdir -p "$T/net/enp3s0/device" "$T/net/lo"; echo "aa:bb:cc:11:22:33" > "$T/net/enp3s0/address"; echo "00:00:00:00:00:00" > "$T/net/lo/address"
+o=$(CHECK_EFI_CPUINFO="$T/cpuinfo" python3 "$R/tahoe-kit/check_efi.py" "$TF/EFI" 2>&1)
+grep -q "DevirtualiseMmio is on" <<<"$o" && grep -q "board serial (MLB) is a placeholder" <<<"$o" \
+    && ok "check_efi.py: DevirtualiseMmio (the page fault) and a placeholder board serial are reported" || bad "check_efi Tahoe items" "$o"
+h=$(sha256sum "$TF/EFI/OC/config.plist")
+UCT() { OC_RELEASE_ZIP="$OCZ" TAHOE_FIXES_NET="$T/net" python3 "$R/opencore-kit/update_config.py" "$1" --cores 8 --realtek-wifi no --intel-wifi no --no-partmgr --tahoe-fixes "${@:2}" 2>&1; }
+o=$(UCT "$TF/EFI" --dry-run)
+grep -q "SMBIOS: MacBookPro16,3 -> MacBookPro16,1, new serial number and board serial (MacBookPro16,3 does not boot macOS 26)" <<<"$o" \
+    && grep -q "DevirtualiseMmio: True -> False" <<<"$o" && [ "$(sha256sum "$TF/EFI/OC/config.plist")" = "$h" ] \
+    && ok "--tahoe-fixes --dry-run lists the fixes and writes nothing" || bad "tahoe dry run" "$o"
+o=$(UCT "$TF/EFI")
+v=$(python3 -c "
+import plistlib,sys,re,uuid; c=plistlib.load(open(sys.argv[1],'rb')); g=c['PlatformInfo']['Generic']; q=c['Booter']['Quirks']
+print(g['SystemProductName'], bool(re.fullmatch(r'C0[0-9A-Z]{10}', g['SystemSerialNumber'])) and g['SystemSerialNumber']!='C02DRSZDP3XY',
+      bool(re.fullmatch(r'[0-9A-Z]{17}', g['MLB'])), uuid.UUID(g['SystemUUID']).int!=0, g['ROM'].hex(),
+      q['DevirtualiseMmio'], q['SetupVirtualMap'], q['EnableWriteUnprotector'], c['Kernel']['Quirks']['ProvideCurrentCpuInfo'],
+      c['UEFI']['APFS']['EnableJumpstart'], [a['Enabled'] for a in c['ACPI']['Add'] if a['Path']=='SSDT-HPET.aml'][0],
+      sorted(c['NVRAM']['Delete']['7C436110-AB2A-4BBB-A880-FE41995C9F82']))" "$TF/EFI/OC/config.plist" 2>&1)
+[ "$v" = "MacBookPro16,1 True True True aabbcc112233 False False False True True False ['boot-args', 'csr-active-config']" ] \
+    && ok "applied: MacBookPro16,1 with new serials from macserial, SystemUUID, ROM from the network card, quirks, HPET, APFS, NVRAM" \
+    || bad "tahoe fixes applied" "$v
+$o"
+o=$(CHECK_EFI_CPUINFO="$T/cpuinfo" python3 "$R/tahoe-kit/check_efi.py" "$TF/EFI" 2>&1); rc=$?
+[ $rc = 0 ] && ! grep -q "^bad\|placeholder\|DevirtualiseMmio" <<<"$o" && ok "check_efi.py: the fixed EFI is ready" || bad "check after fixes (rc $rc)" "$o"
+"$T/oc/Utilities/ocvalidate/ocvalidate.linux" "$TF/EFI/OC/config.plist" > "$T/ocv-tf" 2>&1 && ok "ocvalidate 1.0.8 passes" || bad "ocvalidate after tahoe fixes" "$(tail -5 "$T/ocv-tf")"
+s1=$(python3 -c "import plistlib,sys; g=plistlib.load(open(sys.argv[1],'rb'))['PlatformInfo']['Generic']; print(g['SystemSerialNumber'], g['MLB'], g['SystemUUID'])" "$TF/EFI/OC/config.plist")
+o=$(UCT "$TF/EFI"); s2=$(python3 -c "import plistlib,sys; g=plistlib.load(open(sys.argv[1],'rb'))['PlatformInfo']['Generic']; print(g['SystemSerialNumber'], g['MLB'], g['SystemUUID'])" "$TF/EFI/OC/config.plist")
+grep -q "macOS Tahoe fixes: nothing needed" <<<"$o" && [ "$s1" = "$s2" ] && ok "a second run changes nothing (the new serials stay)" || bad "tahoe second run" "$o"
+TK="$T/tahoe-keep"; cp -R "$T/good" "$TK"
+python3 -c "
+import plistlib,sys; p=sys.argv[1]; c=plistlib.load(open(p,'rb')); g=c['PlatformInfo']['Generic']
+g.update(SystemProductName='MacBookPro16,4', SystemSerialNumber='C02ZK0Q1MD6T', MLB='C02016802CDN9PRAA', SystemUUID='0A9B3C51-4E2F-4F2A-9D3B-6E1C7A8B9C0D', ROM=bytes.fromhex('3c22fb112233'))
+plistlib.dump(c,open(p,'wb'))" "$TK/EFI/OC/config.plist"
+o=$(UCT "$TK/EFI")
+k=$(python3 -c "import plistlib,sys; g=plistlib.load(open(sys.argv[1],'rb'))['PlatformInfo']['Generic']; print(g['SystemProductName'], g['SystemSerialNumber'], g['MLB'], g['ROM'].hex())" "$TK/EFI/OC/config.plist")
+[ "$k" = "MacBookPro16,4 C02ZK0Q1MD6T C02016802CDN9PRAA 3c22fb112233" ] && ! grep -q "SMBIOS" <<<"$o" \
+    && ok "a model Tahoe accepts with real serials is left alone (iCloud uses them)" || bad "keep serials" "$k
+$o"
 
 echo "== SSDT-XOSI and the _OSI -> XOSI rename"
 X="$T/xosi"; cp -R "$T/good" "$X"; : > "$X/EFI/OC/ACPI/SSDT-XOSI.aml"
