@@ -7,7 +7,7 @@
 #  - deps.sh: the package manager and package names for Arch, CachyOS, Debian, Ubuntu, Pop!_OS, Fedora, openSUSE;
 #    the copies in opencore-kit/ and tahoe-kit/ are identical
 set -uo pipefail
-R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.2.0
+R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.3.0
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FAILS=0; NN=0
 ok()  { NN=$((NN+1)); printf 'ok    %s\n' "$1"; return 0; }

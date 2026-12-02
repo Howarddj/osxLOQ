@@ -23,7 +23,7 @@ import systheme  # noqa: E402
 from tkinter import ttk, filedialog, messagebox
 
 APP = "osxLOQ Setup"
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 MIN_SIZE = 28_000_000_000
 # tool -> what it is for (package names per distribution come from deps.sh)
 TOOLS = [("python3", "config.plist, Apple's catalog"), ("iasl", "compiling the SSDTs"), ("lspci", "hardware check"),
@@ -517,7 +517,7 @@ class App(tk.Tk):
         ttk.Label(g, text="boot-args, SIP 7F0A0000, SecureBootModel Disabled", style="Mute.TLabel").grid(row=6, column=1, sticky="w", padx=30)
         ttk.Checkbutton(g, text="Partition Manager in the OpenCore picker", variable=self.partmgr_var,
                         style="Panel.TCheckbutton").grid(row=7, column=1, sticky="w", padx=8, pady=(8, 0))
-        ttk.Label(g, text=f"PartMgr.efi {partmgr_version(self.ockit)}: GParted-style, before any OS starts; resizes FAT32 and ext4 too",
+        ttk.Label(g, text=f"PartMgr.efi {partmgr_version(self.ockit)}: GParted-style, before any OS starts; resizes FAT32 and ext4, drag to resize, light/dark theme",
                   style="Mute.TLabel").grid(row=8, column=1, sticky="w", padx=30)
         row = ttk.Frame(card, style="Panel.TFrame"); row.pack(fill="x", pady=(14, 0))
         ttk.Button(row, text="Preview changes", command=lambda: self.install(dry=True)).pack(side="left")
