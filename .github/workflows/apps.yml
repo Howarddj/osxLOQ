@@ -6,9 +6,9 @@ name: Linux apps
 on:
   push:
     branches: [main]
-    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', '.github/workflows/apps.yml']
+    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', 'ci/test-updates.sh', 'ci/fake-github.py', '.github/workflows/apps.yml']
   pull_request:
-    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', '.github/workflows/apps.yml']
+    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', 'ci/test-updates.sh', 'ci/fake-github.py', '.github/workflows/apps.yml']
   release:
     types: [published]
   workflow_dispatch:
@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write   # attaching the apps to an apps-v* release
+    env:
+      OSXLOQ_NO_UPDATE_CHECK: "1"   # the windows the tests open don't ask GitHub for a new osxLOQ Setup
     steps:
       - uses: actions/checkout@v4
 
@@ -46,6 +48,9 @@ jobs:
           d="$GITHUB_WORKSPACE"; while [ "$d" != / ]; do sudo chmod o+x "$d"; d=$(dirname "$d"); done; chmod -R o+rX "$GITHUB_WORKSPACE"
           sudo useradd -m osxdesk && echo "osxdesk ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/osxdesk >/dev/null
           sudo PYTHON="$(command -v python3)" ci/test-root.sh . osxdesk
+
+      - name: Updates (app, kexts, graphics driver projects) against a stand-in for GitHub
+        run: SHOT=apps/dist/screens/updates.png ci/test-updates.sh . 2>&1 | tee test-updates.log
 
       - uses: actions/upload-artifact@v4
         if: always()

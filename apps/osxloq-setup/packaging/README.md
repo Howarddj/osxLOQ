@@ -40,7 +40,7 @@ prints what it found.
 
 ## Notes
 
-- The kits are unpacked to `~/.local/share/osxloq-setup/kit-2.3.0/` (`opencore/` and `tahoe/`) and refreshed when the
+- The kits are unpacked to `~/.local/share/osxloq-setup/kit-2.4.0/` (`opencore/` and `tahoe/`) and refreshed when the
   app's copy changes. Your compiled SSDTs and downloads stay there between runs.
 - Without the window: `osxloq-setup --check-efi /efi/EFI` runs the Stick EFI check; the kits' scripts work on their own
   (`opencore-kit/install-into-efi.sh`, `tahoe-kit/make-tahoe-usb.sh` in github.com/Howarddj/osxLOQ).
@@ -54,3 +54,26 @@ Run the app as yourself, not with sudo. Many distributions mount the EFI partiti
 copy of what it checks — OpenCore's config, kexts, drivers, SSDTs and the boot loader — in a folder only you can read;
 nothing on the EFI changes, installs and stick builds still use the real EFI, and the copy is deleted when the app
 closes. Started with sudo or pkexec anyway, the app still follows your desktop's light/dark mode and theme.
+
+## Updates
+
+*Updates* (in the sidebar) checks GitHub for:
+
+- **a newer osxLOQ Setup.** The app also checks when it starts (turn this off on the Updates page); a new version is
+  offered in a dialog with its release notes: *Update now*, *Later* or *Skip this version*. The download is checked
+  against the SHA-256 GitHub publishes for the release, installed for your user with its `install.sh`, and the app
+  restarts. A release without a published hash is not installed. Releases are the `apps-v*` tags of
+  Howarddj/osxLOQ.
+- **newer kexts in your EFI.** Every kext in `EFI/OC/Kexts` is compared with the newest release of its project
+  (`opencore-kit/updates.json`). *Update selected* downloads the RELEASE zips, checks the hash where the release
+  publishes one and that each kext is the same bundle as yours, saves the whole EFI to `~/EFI-backup-<date>.tar.gz`
+  (Restore EFI backup lists it), replaces the kexts and runs the EFI check: if anything new is wrong (a plugin your
+  config enables that the new version dropped, say), the backup goes straight back. Kexts osxLOQ supplies itself
+  (PhxBringup, AMFIPass, the Realtek Wi-Fi kexts, your USB map) are never replaced from upstream.
+- **the graphics driver and other pinned components.** nullarc (Radeon 780M) and NullMoth (RTX 4060), the Realtek
+  Wi-Fi driver, the Partition Manager and OpenCore: new releases, and the commits since the version osxLOQ uses
+  (fixes usually land there first). Reported only: the graphics package is built from both projects with osxLOQ's
+  fixes, so a new version reaches you as a new osxLOQ build.
+
+Without a GitHub account, GitHub allows 60 checks an hour per network; answers are cached for 10 minutes and
+revalidated with ETags, which don't count. `osxloq-setup --check-updates [EFI folder]` prints the same in a terminal.
