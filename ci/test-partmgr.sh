@@ -32,8 +32,8 @@ P
 [ "$o" = "1 True True True 1" ] && ok "update_config.py adds one Tools entry (RealPath, TextMode), a second run changes nothing" || bad "Tools entry" "$o"
 o=$("$T/ocv" "$T/EFI/OC/config.plist" 2>&1); grep -q "No issues found" <<<"$o" && ok "ocvalidate 1.0.8: config with the entry" || bad "ocvalidate" "$o"
 
-# the repo's own test suite on the fetched binary, at the commit the release was built from
-TESTS=a82240302890fda67ea22520ac7420c7938a7f61
+# the repo's own test suite on the fetched binary, at a pinned commit (1.1's tests + booting OpenShell for startup.nsh)
+TESTS=bb8faa332601e2e6e0dc8f0d864a53c2943934b2
 if git init -q "$T/src" && git -C "$T/src" fetch -q --depth 1 https://github.com/Howarddj/opencore-partmgr "$TESTS" 2>"$T/git.log" \
         && git -C "$T/src" checkout -q FETCH_HEAD 2>>"$T/git.log"; then
     timeout 1200 python3 "$T/src/test/run-tests.py" "$K/partmgr/PartMgr.efi" "$OCZ" || F=1
