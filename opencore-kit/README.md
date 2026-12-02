@@ -86,13 +86,14 @@ Everything added only appears under macOS (`_OSI ("Darwin")`); Linux and Windows
 
 ## Partition Manager in the OpenCore picker
 
-`install-into-efi.sh` also adds **Partition Manager** to the OpenCore picker. It's a GParted-style partition editor
-built into OpenCore ([Howarddj/opencore-partmgr](https://github.com/Howarddj/opencore-partmgr), 100 KB in
-`EFI/OC/Tools`, fetched pinned by `partmgr/fetch-partmgr.sh`), so you can create, delete, resize, retype and
-format (FAT32) GPT partitions before any OS starts. Changes are queued and written only when you Apply.
-Shrinking stops at the size of the file system inside, and OpenCore's own partition is protected. It doesn't resize
-file systems: shrink or grow those from their own OS. Details: [its README](https://github.com/Howarddj/opencore-partmgr#readme). Leave it out
-with `--no-partmgr`.
+`install-into-efi.sh` also adds **Partition Manager** to the OpenCore picker: a GParted-style partition editor built
+into OpenCore ([Howarddj/opencore-partmgr](https://github.com/Howarddj/opencore-partmgr), ~225 KB in `EFI/OC/Tools`,
+fetched pinned by `partmgr/fetch-partmgr.sh`). Before any OS starts you can create, delete, retype, rename and format
+(FAT32) GPT partitions, and **resize FAT32 and ext2/3/4 partitions together with their file systems** (shrinking moves
+the data first). It has a graphical UI with mouse support (add OpenCore's `UsbMouseDxe.efi` / `Ps2MouseDxe.efi` if your
+firmware has no pointer driver) and a text UI. Changes are queued and written only when you Apply; OpenCore's own
+partition is protected. APFS, NTFS, HFS+ and btrfs aren't resized: shrink or grow those from their own OS. Details:
+[its README](https://github.com/Howarddj/opencore-partmgr#readme). Leave it out with `--no-partmgr`.
 
 ## The OpenCore boot option disappeared
 
