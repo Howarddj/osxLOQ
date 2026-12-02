@@ -57,23 +57,13 @@ closes. Started with sudo or pkexec anyway, the app still follows your desktop's
 
 ## Updates
 
-*Updates* (in the sidebar) checks GitHub for:
+osxLOQ Setup checks GitHub for a newer version of itself when it starts (turn this off on the *Updates* page, where
+*Check now* is too). A new version is offered with its release notes: *Update now*, *Later* or *Skip this version*. The
+download is checked against the SHA-256 GitHub publishes for the release, installed for your user with its
+`install.sh`, and the app restarts. A release without a published hash is not installed. `osxloq-setup
+--check-updates` does the check in a terminal.
 
-- **a newer osxLOQ Setup.** The app also checks when it starts (turn this off on the Updates page); a new version is
-  offered in a dialog with its release notes: *Update now*, *Later* or *Skip this version*. The download is checked
-  against the SHA-256 GitHub publishes for the release, installed for your user with its `install.sh`, and the app
-  restarts. A release without a published hash is not installed. Releases are the `apps-v*` tags of
-  Howarddj/osxLOQ.
-- **newer kexts in your EFI.** Every kext in `EFI/OC/Kexts` is compared with the newest release of its project
-  (`opencore-kit/updates.json`). *Update selected* downloads the RELEASE zips, checks the hash where the release
-  publishes one and that each kext is the same bundle as yours, saves the whole EFI to `~/EFI-backup-<date>.tar.gz`
-  (Restore EFI backup lists it), replaces the kexts and runs the EFI check: if anything new is wrong (a plugin your
-  config enables that the new version dropped, say), the backup goes straight back. Kexts osxLOQ supplies itself
-  (PhxBringup, AMFIPass, the Realtek Wi-Fi kexts, your USB map) are never replaced from upstream.
-- **the graphics driver and other pinned components.** nullarc (Radeon 780M) and NullMoth (RTX 4060), the Realtek
-  Wi-Fi driver, the Partition Manager and OpenCore: new releases, and the commits since the version osxLOQ uses
-  (fixes usually land there first). Reported only: the graphics package is built from both projects with osxLOQ's
-  fixes, so a new version reaches you as a new osxLOQ build.
-
-Without a GitHub account, GitHub allows 60 checks an hour per network; answers are cached for 10 minutes and
-revalidated with ETags, which don't count. `osxloq-setup --check-updates [EFI folder]` prints the same in a terminal.
+Kexts, the graphics driver (nullarc and NullMoth), the Realtek Wi-Fi driver, the Partition Manager and PyInstaller are
+kept up to date on GitHub: the *Upstream updates* workflow checks them every day, brings in new releases, runs the Linux
+and macOS test suites and, when they pass, publishes a new osxLOQ Setup with them (and the post-install bundle for the
+stick). Updating the app is how they reach you; run the OpenCore step again to put the new kexts in your EFI.

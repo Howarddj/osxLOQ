@@ -1,0 +1,31 @@
+{
+  "_about": "What .github/workflows/upstream.yml keeps up to date (tools/upstream.py). The versions in use are read from the files themselves: the kexts' Info.plist, build-combined.sh, the fetch scripts, build-apps.sh. Kexts osxLOQ makes or patches itself (PhxBringup, AMFIPass, UTBDefault) are not listed.",
+  "kexts_dir": "opencore-kit/EFI-additions/OC/Kexts",
+  "kexts": [
+    {"kext": "Lilu", "repo": "acidanthera/Lilu"},
+    {"kext": "VirtualSMC", "repo": "acidanthera/VirtualSMC"},
+    {"kext": "SMCBatteryManager", "repo": "acidanthera/VirtualSMC"},
+    {"kext": "NVMeFix", "repo": "acidanthera/NVMeFix"},
+    {"kext": "RestrictEvents", "repo": "acidanthera/RestrictEvents"},
+    {"kext": "BrightnessKeys", "repo": "acidanthera/BrightnessKeys"},
+    {"kext": "BlueToolFixup", "repo": "acidanthera/BrcmPatchRAM"},
+    {"kext": "VoodooPS2Controller", "repo": "acidanthera/VoodooPS2"},
+    {"kext": "VoodooI2C", "repo": "VoodooI2C/VoodooI2C"},
+    {"kext": "VoodooI2CHID", "repo": "VoodooI2C/VoodooI2C", "version_of": "VoodooI2C"},
+    {"kext": "ECEnabler", "repo": "1Revenger1/ECEnabler"},
+    {"kext": "ForgedInvariant", "repo": "ChefKissInc/ForgedInvariant"},
+    {"kext": "USBToolBox", "repo": "USBToolBox/kext"},
+    {"kext": "itlwm", "repo": "OpenIntelWireless/itlwm"}
+  ],
+  "graphics": [
+    {"name": "nullarc (Radeon 780M driver)", "repo": "luuumi-dev/nullarc", "prefix": "NA", "file_var": "NA_ZIP",
+     "asset": "^nullarc-.*\\.zip$", "prerelease": true},
+    {"name": "NullMoth (RTX 4060 driver)", "repo": "nullmoth/nvidia-macos-driver", "prefix": "NM", "file_var": "NM_PKG",
+     "asset": "^nullmoth-nvidia-.*\\.tar\\.gz$"}
+  ],
+  "realtek": {"name": "AirPort_RTW89 (Realtek Wi-Fi)", "repo": "FranciumOS-org/AirPort_RTW89", "prerelease": true,
+              "file": "opencore-kit/wifi/fetch-realtek-wifi.sh", "asset": "^AirPort_RTW89-.*\\.zip$"},
+  "partmgr": {"name": "Partition Manager", "repo": "Howarddj/opencore-partmgr", "file": "opencore-kit/partmgr/fetch-partmgr.sh",
+              "asset": "PartMgr.efi"},
+  "pyinstaller": {"name": "PyInstaller (builds the app)", "file": "apps/build-apps.sh", "var": "PYINSTALLER"}
+}

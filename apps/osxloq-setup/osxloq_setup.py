@@ -11,9 +11,9 @@ Installer USB (the Tahoe kit, tahoe-kit/, bundled):
   6. USB stick     — 32 GB or bigger, never an internal or system disk
   7. Build         — typed ERASE, then make-tahoe-usb.sh; optionally with the osxLOQ Post-Install app on the stick
 Restore EFI backup — puts a backup made by step 3 back.
-Updates — a newer osxLOQ Setup (checked when the app starts, and on request), newer kexts for the EFI (updated with a
-  backup, undone if the EFI check finds a new problem), and new releases or fixes of the graphics driver projects and
-  the other components osxLOQ pins (reported). updates.py holds the logic; opencore-kit/updates.json the list.
+Updates — a newer osxLOQ Setup, checked when the app starts and on request (updates.py). Kexts, the graphics driver
+  and the other components it is built from are brought up to date by a GitHub workflow (.github/workflows/upstream.yml),
+  which tests them and publishes a new release; this check is how they reach you.
 Steps that need root run through pkexec. Works on any distribution with one of those package managers.
 """
 import glob, importlib.util, json, os, pwd, queue, re, shutil, subprocess, sys, tempfile, threading, time
@@ -294,7 +294,7 @@ class App(tk.Tk):
         self.pi_var = tk.StringVar(value=newest_postinstall()); self.force_var = tk.BooleanVar(value=False)
         self.settings = updates.load_settings(config_home())
         self.autocheck_var = tk.BooleanVar(value=self.settings["check_on_start"])
-        self.app_info = None; self.kext_rows = []; self.pinned_rows = []; self.bg_busy = set()
+        self.app_info = None; self.bg_busy = set()
         self._style()
         self._build()
         self.theme.follow()
@@ -1020,9 +1020,8 @@ class App(tk.Tk):
 
     # ================================================================= updates
     def _page_updates(self, f):
-        self.header(f, "Updates", "A newer osxLOQ Setup, newer kexts for your EFI, and what's new in the graphics drivers "
-                    "and the other projects osxLOQ is built from. Everything is checked on GitHub; downloads are verified "
-                    "against the SHA-256 the release publishes.")
+        self.header(f, "Updates", "New versions of osxLOQ Setup, from GitHub. The download is checked against the SHA-256 "
+                    "the release publishes, installed for your user, and the app restarts.")
         card = self.card(f)
         row = ttk.Frame(card, style="Panel.TFrame"); row.pack(fill="x")
         ttk.Label(row, text="osxLOQ Setup", style="H2.TLabel").pack(side="left")
@@ -1033,54 +1032,23 @@ class App(tk.Tk):
         ttk.Checkbutton(card, text="Check for a new version when the app starts", variable=self.autocheck_var,
                         command=self.save_autocheck).pack(anchor="w", pady=(8, 0))
 
-        # two views in one card: the kexts, and the graphics driver with the other pinned components
-        tabs = ttk.Frame(f); tabs.pack(fill="x", pady=(12, 0))
-        self.upd_tabs = {}
-        for key, text in (("kexts", "Kexts in your EFI"), ("pinned", "Graphics driver and pinned components")):
-            b = ttk.Button(tabs, text=text, command=lambda k=key: self.upd_tab(k)); b.pack(side="left", padx=(0, 6))
-            self.upd_tabs[key] = [b, None]
-        host = ttk.Frame(f); host.pack(fill="both", expand=True, pady=(6, 0))
-        card = self.card(host, fill="both", expand=True); self.upd_tabs["kexts"][1] = card.master
+        card = self.card(f, fill="both", expand=True, pady=(10, 0))
         row = ttk.Frame(card, style="Panel.TFrame"); row.pack(fill="x")
-        ttk.Label(row, text="Kexts in your EFI", style="H2.TLabel").pack(side="left")
-        self.btn_kupd = ttk.Button(row, text="Update selected", style="Accent.TButton", command=self.update_kexts)
-        self.btn_kupd.pack(side="right"); self.btn_kupd.state(["disabled"])
-        ttk.Button(row, text="Check kexts", command=self.check_kexts).pack(side="right", padx=8)
-        self.kt = self.tree(card, [("kext", "Kext", 190, True), ("yours", "In your EFI", 100, False),
-                                   ("latest", "Latest", 100, False), ("status", "Status", 120, False),
-                                   ("note", "", 300, True)], height=7)
-        self.kt.configure(selectmode="extended"); self.kt.pack(fill="both", expand=True, pady=(8, 0))
-        self.kt.bind("<<TreeviewSelect>>", lambda e: self.kext_buttons())
-        self.kt_note = self.wrap_label(card, "Updating saves the whole EFI to a backup first (Restore EFI backup lists it) and "
-                                             "puts it back if the EFI check then finds something new wrong.")
-        self.kt_note.pack(anchor="w", fill="x", pady=(6, 0))
-
-        card = self.card(host, fill="both", expand=True); self.upd_tabs["pinned"][1] = card.master
-        row = ttk.Frame(card, style="Panel.TFrame"); row.pack(fill="x")
-        ttk.Label(row, text="Graphics driver and pinned components", style="H2.TLabel").pack(side="left")
-        ttk.Button(row, text="Release page", command=self.open_pinned).pack(side="right")
-        ttk.Button(row, text="Check", command=self.check_pinned).pack(side="right", padx=8)
-        self.pt = self.tree(card, [("name", "Component", 230, True), ("uses", "osxLOQ uses", 110, False),
-                                   ("latest", "Latest release", 120, False), ("status", "New", 140, True)], height=5)
-        self.pt.pack(fill="both", expand=True, pady=(8, 0)); self.pt.bind("<<TreeviewSelect>>", lambda e: self.pinned_detail())
-        self.pt_note = self.wrap_label(card, "Reported only: the graphics package is built from nullarc and NullMoth with "
-                                             "osxLOQ's fixes, so a new version reaches you as a new osxLOQ build.")
-        self.pt_note.pack(anchor="w", fill="x", pady=(6, 0))
-        self.upd_tab("kexts")
-
-    def upd_tab(self, key):
-        for k, (b, frame) in self.upd_tabs.items():
-            frame.pack_forget()
-            b.configure(style="Accent.TButton" if k == key else "TButton")
-        self.upd_tabs[key][1].pack(fill="both", expand=True)
-        if key == "pinned" and not self.pinned_rows and "pinned" not in self.bg_busy:
-            self.check_pinned()
+        self.notes_title = ttk.Label(row, text="What's new", style="H2.TLabel"); self.notes_title.pack(side="left")
+        ttk.Button(row, text="Release page", command=self.open_release).pack(side="right")
+        self.notes = tk.Text(card, height=8, wrap="word", font=self.f["small"], bg=self.c["logbg"], fg=self.c["logfg"],
+                             relief="flat", padx=10, pady=8)
+        self.notes.pack(fill="both", expand=True, pady=(8, 0))
+        self.notes.insert("1.0", "Checking…"); self.notes.configure(state="disabled")
+        self.wrap_label(card, "Kexts, the graphics driver (nullarc and NullMoth), the Realtek Wi-Fi driver and the "
+                              "Partition Manager are kept up to date on GitHub: a daily workflow brings in their new "
+                              "releases, runs osxLOQ's tests and publishes a new osxLOQ Setup with them. Updating the app "
+                              "is how they reach you; the OpenCore step then puts the new kexts in your EFI, and the "
+                              "post-install bundle for the stick comes with the same release.").pack(anchor="w", fill="x", pady=(8, 0))
 
     def show_updates(self):
         if self.app_info is None and "app" not in self.bg_busy:
             self.check_app(quiet=True, announce=False)
-        if not self.kext_rows and self.efi_var.get().strip() and "kexts" not in self.bg_busy and not root_only(self.efi_var.get().strip()):
-            self.check_kexts()
 
     def bg(self, key, fn, done):
         """Run fn() in a thread (network); done(result or the exception) runs in the window's thread."""
@@ -1113,11 +1081,14 @@ class App(tk.Tk):
     def check_app(self, quiet=False, announce=True):
         if not quiet:
             self.status.configure(text="Checking for a new osxLOQ Setup…", foreground=self.c["sel"])
-        cat = updates.load_catalog(self.kit)
-        self.bg("app", lambda: updates.check_app(VERSION, cat), lambda r: self.app_checked(r, quiet, announce))
+        self.bg("app", lambda: updates.check_app(VERSION), lambda r: self.app_checked(r, quiet, announce))
 
     def app_checked(self, r, quiet, announce):
         if isinstance(r, Exception):
+            self.app_lab.configure(text=f"v{VERSION} · couldn't check")      # the page says why; startup stays silent
+            self.notes_title.configure(text="Update check")
+            self.notes.configure(state="normal"); self.notes.delete("1.0", "end"); self.notes.insert("1.0", str(r))
+            self.notes.configure(state="disabled")
             if not quiet:
                 self.say(f"✗ update check: {r}"); self.status.configure(text="Update check failed", foreground=self.c["bad"])
             return                              # the check at startup stays silent when offline
@@ -1131,6 +1102,11 @@ class App(tk.Tk):
         else:
             self.app_lab.configure(text=f"v{VERSION} · the latest")
         self.btn_appupd.state(["!disabled"] if r.get("newer") else ["disabled"])
+        rel = r.get("latest")
+        self.notes_title.configure(text=f"What's new in v{rel}" if rel else "What's new")
+        self.notes.configure(state="normal"); self.notes.delete("1.0", "end")
+        self.notes.insert("1.0", (r.get("notes") or "No release notes.") if rel else "No osxLOQ Setup release has been published yet.")
+        self.notes.configure(state="disabled")
         if not quiet:
             self.status.configure(text="Update check done", foreground=self.c["ok"])
             self.say(f"! osxLOQ Setup v{r['latest']} is available (you have v{VERSION})" if r.get("newer")
@@ -1195,116 +1171,8 @@ class App(tk.Tk):
                 os.execv(new, [new])
         self.run_steps(f"Installing v{r['latest']}", [cmd], done=done)
 
-    # ----- kexts
-    def efi_view_or_read(self, then):
-        """The EFI folder to read (a root-only one through read_efi); None when it must be read first."""
-        efi = self.efi_var.get().strip()
-        if not efi or not os.path.isdir(os.path.dirname(efi) or "/"):
-            messagebox.showinfo(APP, "Set the EFI folder on the OpenCore page first."); return None
-        if root_only(efi):
-            if efi not in self.snap:
-                self.read_efi(efi, then=then, force=True); return None
-            return self.snap[efi]
-        return efi
-
-    def check_kexts(self):
-        view = self.efi_view_or_read(self.check_kexts)
-        if not view:
-            return
-        cat = updates.load_catalog(self.kit)
-        self.status.configure(text="Checking kexts on GitHub…", foreground=self.c["sel"])
-        self.bg("kexts", lambda: updates.check_kexts(view, cat, log=self.say), self.kexts_checked)
-
-    def kexts_checked(self, rows):
-        if isinstance(rows, Exception):
-            self.say(f"✗ kext check: {rows}"); self.status.configure(text="Kext check failed", foreground=self.c["bad"]); return
-        self.kext_rows = rows
-        self.kt.delete(*self.kt.get_children())
-        tags = {"update": "warn", "up to date": "ok", "error": "bad", "managed": "dim", "not tracked": "dim"}
-        for i, r in enumerate(rows):
-            status = {"update": "update available", "newer": "newer than release"}.get(r["status"], r["status"])
-            self.kt.insert("", "end", iid=str(i), values=(r["kext"], r["yours"], r["latest"], status, r["note"]),
-                           tags=(tags.get(r["status"], ""),))
-        upd = [str(i) for i, r in enumerate(rows) if r["status"] == "update"]
-        self.kt.selection_set(upd)
-        if not rows:
-            self.kt_note.configure(text="No kexts found in the EFI folder's OC/Kexts.")
-        self.status.configure(text="Kext check done", foreground=self.c["ok"])
-        self.kext_buttons()
-
-    def kext_buttons(self):
-        sel = [self.kext_rows[int(i)] for i in self.kt.selection()] if self.kext_rows else []
-        ok = [r for r in sel if r["status"] == "update"]
-        self.btn_kupd.configure(text=f"Update {len(ok)} selected" if ok else "Update selected")
-        self.btn_kupd.state(["!disabled"] if ok else ["disabled"])
-
-    def update_kexts(self):
-        rows = [self.kext_rows[int(i)] for i in self.kt.selection() if self.kext_rows[int(i)]["status"] == "update"]
-        # a plugin whose version is its package's goes with the package, and the other way round
-        for r in list(rows):
-            for x in self.kext_rows:
-                if x not in rows and x.get("repo") == r.get("repo") and (x.get("version_of") == r["kext"]
-                                                                         or r.get("version_of") == x["kext"]):
-                    rows.append(x)
-        efi = self.efi_var.get().strip()
-        if not rows or self.busy:
-            return
-        names = ", ".join(f"{r['kext']} {r['yours']} → {r['latest']}" for r in rows)
-        if not messagebox.askyesno(APP, f"Update {names} in\n{efi}?\n\nThe whole EFI is saved to a backup first.", icon="question"):
-            return
-        st = tempfile.mkdtemp(prefix="osxloq-kexts-")
-        self.status.configure(text="Downloading kexts…", foreground=self.c["sel"])
-        self.bg("kextdl", lambda: updates.fetch_kexts(rows, st, log=self.say), lambda res: self.kexts_fetched(res, efi, st))
-
-    def kexts_fetched(self, res, efi, st):
-        if isinstance(res, Exception):
-            shutil.rmtree(st, ignore_errors=True)
-            self.say(f"✗ {res}"); self.status.configure(text="Kext update failed", foreground=self.c["bad"]); return
-        cmd = ["bash", os.path.join(self.ockit, "update-kexts.sh"), efi, st, os.path.join(self.tkit, "check_efi.py")]
-        writable = os.access(efi, os.W_OK) and not root_only(efi)
-        def done():
-            shutil.rmtree(st, ignore_errors=True)
-            self.forget_efi_copy(efi); self.efi_result = []
-            self.refresh_backups()
-            if self.last_rc == 0:
-                self.check_kexts()
-        self.run_steps("Updating kexts", [cmd if writable else as_root(cmd)], done=done)
-
-    # ----- pinned components (graphics driver, Wi-Fi, OpenCore)
-    def check_pinned(self):
-        cat = updates.load_catalog(self.kit)
-        self.status.configure(text="Checking the graphics driver projects…", foreground=self.c["sel"])
-        self.bg("pinned", lambda: updates.check_pinned(cat, log=self.say), self.pinned_checked)
-
-    def pinned_checked(self, rows):
-        if isinstance(rows, Exception):
-            self.say(f"✗ {rows}"); return
-        self.pinned_rows = rows
-        self.pt.delete(*self.pt.get_children())
-        for i, r in enumerate(rows):
-            tag = "bad" if r["status"] == "error" else "ok" if r["status"] in ("up to date", "—") else "warn"
-            self.pt.insert("", "end", iid=str(i), values=(r["name"], r["uses"], r["latest"] or "—", r["status"]), tags=(tag,))
-        self.status.configure(text="Check done", foreground=self.c["ok"])
-        first = next((str(i) for i, r in enumerate(rows) if r["status"] not in ("up to date", "—")), None)
-        if first:
-            self.pt.selection_set(first)
-
-    def pinned_detail(self):
-        sel = self.pt.selection()
-        if not sel or not self.pinned_rows:
-            return
-        r = self.pinned_rows[int(sel[0])]
-        lines = [r.get("note") or ""]
-        if r.get("latest"):
-            lines.append(f"Latest release {r['latest']}" + (f" ({r['published']})" if r.get("published") else ""))
-        if r.get("ahead"):
-            lines.append(f"{r['ahead']} commits on {r.get('branch', 'the main branch')} since the one osxLOQ uses:")
-            lines += [f"  {sha} {date}  {msg[:90]}" for sha, date, msg in r["commits"][:6]]
-        self.pt_note.configure(text="\n".join(x for x in lines if x))
-
-    def open_pinned(self):
-        sel = self.pt.selection()
-        url = self.pinned_rows[int(sel[0])]["url"] if sel and self.pinned_rows else "https://github.com/Howarddj/osxLOQ/releases"
+    def open_release(self):
+        url = (self.app_info or {}).get("url") or "https://github.com/Howarddj/osxLOQ/releases"
         acct = desktop_account()
         cmd = ["xdg-open", url]
         if os.geteuid() == 0 and acct.pw_uid != 0:
@@ -1428,27 +1296,14 @@ def main():
         r = subprocess.run(["python3", "-c", "import plistlib, pyexpat; print('python3 OK, expat', pyexpat.EXPAT_VERSION)"],
                            capture_output=True, text=True, env=child_env())
         print((r.stdout + r.stderr).strip()); sys.exit(r.returncode)
-    if "--check-updates" in sys.argv:  # the Updates page, without the window: --check-updates [EFI folder]
-        i = sys.argv.index("--check-updates")
-        efi = sys.argv[i + 1] if len(sys.argv) > i + 1 else guess_efi()[0]
-        cat = updates.load_catalog(kit_dir()); rc = 0
+    if "--check-updates" in sys.argv:  # the app's update check, without the window
         try:
-            a = updates.check_app(VERSION, cat)
-            print(f"! osxLOQ Setup v{a['latest']} is available (you have v{VERSION})" if a["newer"] else f"✓ osxLOQ Setup v{VERSION}")
+            a = updates.check_app(VERSION)
         except updates.UpdateError as e:
-            print(f"✗ osxLOQ Setup: {e}"); rc = 1
-        if efi and os.path.isdir(efi) and not root_only(efi):
-            for r in updates.check_kexts(efi, cat):
-                mark = {"update": "!", "error": "✗"}.get(r["status"], "✓")
-                print(f"{mark} {r['kext']:<26} {r['yours']:<10} {r['latest'] or '':<12} {r['status']}  {r['note']}".rstrip())
-        elif efi and not os.path.exists(efi):
-            print(f"! {efi}: no such folder")
-        elif efi:
-            print(f"! {efi}: not readable as this user; the window reads it with your password")
-        for r in updates.check_pinned(cat):
-            mark = "✗" if r["status"] == "error" else "✓" if r["status"] in ("up to date", "—") else "!"
-            print(f"{mark} {r['name']:<34} uses {r['uses'] or '—':<14} latest {r['latest'] or '—':<14} {r['status']}")
-        sys.exit(rc)
+            print(f"✗ {e}"); sys.exit(1)
+        print(f"! osxLOQ Setup v{a['latest']} is available (you have v{VERSION}): {a.get('url')}" if a["newer"]
+              else f"✓ osxLOQ Setup v{VERSION} is the latest" if a["latest"] else "! no osxLOQ Setup release published yet")
+        sys.exit(0)
     if "--check-efi" in sys.argv:      # the Stick EFI check, without the window
         i = sys.argv.index("--check-efi")
         efi = sys.argv[i + 1] if len(sys.argv) > i + 1 else guess_efi()[0]

@@ -6,12 +6,18 @@ name: Linux apps
 on:
   push:
     branches: [main]
-    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', 'ci/test-updates.sh', 'ci/fake-github.py', '.github/workflows/apps.yml']
+    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', 'ci/test-updates.sh', 'ci/test-upstream.sh', 'ci/fake-github.py', 'tools/upstream.py', 'tools/upstream.json', '.github/workflows/apps.yml']
   pull_request:
-    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', 'ci/test-updates.sh', 'ci/fake-github.py', '.github/workflows/apps.yml']
+    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', 'ci/test-updates.sh', 'ci/test-upstream.sh', 'ci/fake-github.py', 'tools/upstream.py', 'tools/upstream.json', '.github/workflows/apps.yml']
   release:
     types: [published]
   workflow_dispatch:
+  workflow_call:          # .github/workflows/upstream-track.yml tests an update branch with this workflow
+    inputs:
+      sha:
+        description: commit to check out and test (artifact names carry it)
+        type: string
+        required: false
 
 defaults:
   run:
@@ -27,6 +33,8 @@ jobs:
       OSXLOQ_NO_UPDATE_CHECK: "1"   # the windows the tests open don't ask GitHub for a new osxLOQ Setup
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || github.sha }}
 
       - name: Tools
         run: |
@@ -49,13 +57,16 @@ jobs:
           sudo useradd -m osxdesk && echo "osxdesk ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/osxdesk >/dev/null
           sudo PYTHON="$(command -v python3)" ci/test-root.sh . osxdesk
 
-      - name: Updates (app, kexts, graphics driver projects) against a stand-in for GitHub
+      - name: The app's own updates, against a stand-in for GitHub
         run: SHOT=apps/dist/screens/updates.png ci/test-updates.sh . 2>&1 | tee test-updates.log
+
+      - name: Upstream updater (tools/upstream.py) on a scratch copy
+        run: ci/test-upstream.sh . 2>&1 | tee test-upstream.log
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: linux-apps-${{ github.sha }}
+          name: linux-apps-${{ inputs.sha || github.sha }}
           path: |
             apps/dist/*.zip
             apps/dist/SHA256SUMS
