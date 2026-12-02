@@ -3,7 +3,8 @@
 #
 #   apps/build-apps.sh            -> apps/dist/osxloq-setup.zip (+ SHA256SUMS)
 #
-# It bundles the two kits as they are in the repository: opencore-kit/ (kit/opencore) and tahoe-kit/ (kit/tahoe).
+# It bundles the two kits as they are in the repository: opencore-kit/ (kit/opencore) and tahoe-kit/ (kit/tahoe),
+# with the pinned Partition Manager release (opencore-kit/partmgr/fetch-partmgr.sh) downloaded into kit/opencore/partmgr.
 # Needs python3 with tkinter (Arch: python + tk; Ubuntu: python3-tk python3-venv). PyInstaller is installed into
 # apps/.venv at the pinned version. The binary needs the glibc of the build machine or newer: CI builds on
 # Ubuntu 22.04 (glibc 2.35) so it runs on Arch and on most current distros.
@@ -22,9 +23,13 @@ fi
 "$V/bin/python" -c 'import tkinter' || die "the venv's python has no tkinter"
 rm -rf "$OUT" "$WORK"; mkdir -p "$OUT" "$WORK"
 
+# the Partition Manager (pinned release of github.com/Howarddj/opencore-partmgr), so the app installs it without a download
+bash "$R/opencore-kit/partmgr/fetch-partmgr.sh" || die "could not fetch PartMgr.efi"
+
 # the kits, without anything a local run left behind
 KIT=$WORK/kit; mkdir -p "$KIT"
 cp -R "$R/opencore-kit" "$KIT/opencore"; cp -R "$R/tahoe-kit" "$KIT/tahoe"
+rm -f "$KIT/opencore/partmgr/PartMgr.efi.part"
 rm -rf "$KIT/opencore/wifi/cache" "$KIT/opencore/wifi/kexts" "$KIT/opencore/acpi/out" "$KIT/opencore/acpi/dump"
 find "$KIT" -name __pycache__ -prune -exec rm -rf {} +
 cmp -s "$KIT/opencore/deps.sh" "$KIT/tahoe/deps.sh" || die "opencore-kit/deps.sh and tahoe-kit/deps.sh differ"

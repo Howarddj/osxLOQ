@@ -21,6 +21,9 @@ Changes (a timestamped backup of config.plist is written first):
                     IOSkywalkFamily, IO80211FamilyLegacy, AMFIPass, AirPort_RTW89 and its front right after Lilu,
                     Kernel -> Block of Apple's IOSkywalkFamily, boot-arg -broadtekp2poff. "no" switches them off again.
                     The kexts come from wifi/fetch-realtek-wifi.sh (install-into-efi.sh runs it).
+  Misc -> Tools     "Partition Manager" (PartMgr.efi from github.com/Howarddj/opencore-partmgr, copied to EFI/OC/Tools
+                    by install-into-efi.sh), with
+                    RealPath + TextMode. --no-partmgr switches the entry off.
 Everything else in the config is left alone; a list of settings that differ from the tested
 reference config is printed at the end so you can review them.
 """
@@ -129,6 +132,30 @@ def physical_cores():
         return None
 
 
+PARTMGR = {"Arguments": "", "Auxiliary": False, "Comment": "Partition Manager (github.com/Howarddj/opencore-partmgr)",
+           "Enabled": True, "Flavour": "Auto", "FullNvramAccess": False, "Name": "Partition Manager",
+           "Path": "PartMgr.efi", "RealPath": True, "TextMode": True}
+
+
+def partmgr_entry(cfg, oc, log, enable=True):
+    """Misc -> Tools entry for PartMgr.efi. RealPath lets it see which partition OpenCore runs from (protected)."""
+    tools = cfg.setdefault("Misc", {}).setdefault("Tools", [])
+    have = os.path.isfile(os.path.join(oc, "Tools", "PartMgr.efi"))
+    mine = [e for e in tools if e.get("Path", "").lower() == "partmgr.efi"]
+    if enable and have:
+        if not mine:
+            tools.append(dict(PARTMGR)); log.append("Misc->Tools: + Partition Manager (PartMgr.efi)")
+        for e in mine:
+            fix = {k: PARTMGR[k] for k in ("Enabled", "RealPath", "TextMode") if e.get(k) != PARTMGR[k]}
+            if fix:
+                e.update(fix); log.append("Misc->Tools: Partition Manager: " + ", ".join(f"{k} = {v}" for k, v in fix.items()))
+    else:
+        for e in mine:
+            if e.get("Enabled"):
+                e["Enabled"] = False
+                log.append("Misc->Tools: switched off Partition Manager" + ("" if have else " (PartMgr.efi not in OC/Tools)"))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("efi", help="EFI folder (the one containing OC/)")
@@ -138,6 +165,7 @@ def main():
                     help="AirPort_RTW89 for Realtek rtw89 cards such as the RTL8852BE (auto: if lspci shows one)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--no-nullarc", action="store_true", help="don't touch boot-args / SIP / SecureBootModel")
+    ap.add_argument("--no-partmgr", action="store_true", help="switch off the Partition Manager entry in the picker")
     a = ap.parse_args()
 
     oc = os.path.join(a.efi, "OC")
@@ -294,6 +322,9 @@ def main():
                 changes = [c for c in changes if c != "switched off AMFIPass.kext"]
         log.append("Realtek Wi-Fi (AirPort_RTW89): " + ("switched off" + "".join("\n  " + c for c in changes)
                                                          if changes else "not used (no rtw89 card)"))
+
+    # --- Misc -> Tools: the partition manager -------------------------------------------------------
+    partmgr_entry(cfg, oc, log, not a.no_partmgr)
 
     # --- review list -------------------------------------------------------------------------------
     diffs = []

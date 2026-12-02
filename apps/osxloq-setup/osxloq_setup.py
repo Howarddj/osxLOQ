@@ -23,7 +23,7 @@ import systheme  # noqa: E402
 from tkinter import ttk, filedialog, messagebox
 
 APP = "osxLOQ Setup"
-VERSION = "2.0.6"
+VERSION = "2.1.0"
 MIN_SIZE = 28_000_000_000
 # tool -> what it is for (package names per distribution come from deps.sh)
 TOOLS = [("python3", "config.plist, Apple's catalog"), ("iasl", "compiling the SSDTs"), ("lspci", "hardware check"),
@@ -40,6 +40,14 @@ STEPS = [("system", "System check", "laptop"), ("acpi", "ACPI tables", "laptop")
 
 
 # ---------------------------------------------------------------------------------- helpers
+def partmgr_version(ockit):
+    """The pinned Partition Manager release (opencore-kit/partmgr/fetch-partmgr.sh)."""
+    try:
+        with open(os.path.join(ockit, "partmgr", "fetch-partmgr.sh")) as f:
+            return next((l.split("=", 1)[1].strip() for l in f if l.startswith("VERSION=")), "")
+    except OSError:
+        return ""
+
 def bundled(*p):
     return os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))), *p)
 
@@ -268,7 +276,7 @@ class App(tk.Tk):
         self.pm = run(["bash", self.deps, "--pm"]).strip()
         self.efi_var = tk.StringVar(); self.cores_var = tk.IntVar(value=0)
         self.wifi_var = tk.StringVar(value="auto"); self.rtw_var = tk.StringVar(value="auto")
-        self.nullarc_var = tk.BooleanVar(value=True)
+        self.nullarc_var = tk.BooleanVar(value=True); self.partmgr_var = tk.BooleanVar(value=True)
         self.ver_var = tk.StringVar(value="26.6.2"); self.dev_var = tk.StringVar()
         self.pi_var = tk.StringVar(value=newest_postinstall()); self.force_var = tk.BooleanVar(value=False)
         self._style()
@@ -489,7 +497,7 @@ class App(tk.Tk):
     def _page_opencore(self, f):
         self.header(f, "OpenCore", "Copies the kexts (plus the Realtek Wi-Fi kexts if you have that card) and your SSDTs into "
                     "the EFI, then updates config.plist: kext order, ACPI entries, AMD patches with your core count, nullarc "
-                    "boot settings. A full backup of the EFI is saved to your home folder first. The USB stick is built from this EFI.")
+                    "boot settings, and the Partition Manager entry in the picker. A full backup of the EFI is saved to your home folder first. The USB stick is built from this EFI.")
         card = self.card(f)
         g = ttk.Frame(card, style="Panel.TFrame"); g.pack(fill="x"); g.columnconfigure(1, weight=1)
         ttk.Label(g, text="EFI folder", style="Panel.TLabel").grid(row=0, column=0, sticky="w", pady=4)
@@ -507,6 +515,10 @@ class App(tk.Tk):
         ttk.Checkbutton(g, text="Apply nullarc boot settings", variable=self.nullarc_var,
                         style="Panel.TCheckbutton").grid(row=5, column=1, sticky="w", padx=8, pady=(8, 0))
         ttk.Label(g, text="boot-args, SIP 7F0A0000, SecureBootModel Disabled", style="Mute.TLabel").grid(row=6, column=1, sticky="w", padx=30)
+        ttk.Checkbutton(g, text="Partition Manager in the OpenCore picker", variable=self.partmgr_var,
+                        style="Panel.TCheckbutton").grid(row=7, column=1, sticky="w", padx=8, pady=(8, 0))
+        ttk.Label(g, text=f"PartMgr.efi {partmgr_version(self.ockit)}: a GParted-style partition editor, before any OS starts",
+                  style="Mute.TLabel").grid(row=8, column=1, sticky="w", padx=30)
         row = ttk.Frame(card, style="Panel.TFrame"); row.pack(fill="x", pady=(14, 0))
         ttk.Button(row, text="Preview changes", command=lambda: self.install(dry=True)).pack(side="left")
         self.btn_install = ttk.Button(row, text="Install into EFI", style="Accent.TButton", command=lambda: self.install(dry=False))
@@ -542,6 +554,8 @@ class App(tk.Tk):
         cmd += ["--intel-wifi", self.wifi_var.get(), "--realtek-wifi", self.rtw_var.get()]
         if not self.nullarc_var.get():
             cmd.append("--no-nullarc")
+        if not self.partmgr_var.get():
+            cmd.append("--no-partmgr")
         if dry:
             cmd.append("--dry-run")
         return as_root(cmd)

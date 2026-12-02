@@ -3,6 +3,10 @@
 #
 #   sudo ./acpi/build-acpi.sh                 # 1. compile SSDTs from THIS laptop (writes acpi/out/)
 #   sudo ./install-into-efi.sh [EFI] [--dry-run] [--cores N] [--intel-wifi yes|no] [--realtek-wifi auto|yes|no] [--no-nullarc]
+#                              [--no-partmgr]
+#
+# Also puts the Partition Manager (PartMgr.efi, github.com/Howarddj/opencore-partmgr, fetched pinned by
+# partmgr/fetch-partmgr.sh) into EFI/OC/Tools and the OpenCore picker; --no-partmgr switches it off.
 #
 # --realtek-wifi (default auto: on when lspci shows an rtw89 card such as the RTL8852BE, 10ec:b852): downloads the
 # pinned AirPort_RTW89 0.7.1 + Ventura Wi-Fi stack (wifi/fetch-realtek-wifi.sh) and wires them in.
@@ -30,9 +34,10 @@ echo "== EFI: $EFI"
 AML=("$HERE"/acpi/out/*.aml)
 [ -e "${AML[0]}" ] || { echo "✗ no compiled SSDTs — run: sudo $HERE/acpi/build-acpi.sh"; exit 1; }
 
-DRY=""; RTW=auto; prev=""
+DRY=""; RTW=auto; NOPM=""; prev=""
 for x in "${ARGS[@]}"; do
     [ "$x" = --dry-run ] && DRY=1
+    [ "$x" = --no-partmgr ] && NOPM=1
     [ "$prev" = --realtek-wifi ] && RTW=$x
     case "$x" in --realtek-wifi=*) RTW=${x#*=} ;; esac
     prev=$x
@@ -51,6 +56,10 @@ if [ "$RTW" = yes ]; then
     bash "$HERE/wifi/fetch-realtek-wifi.sh"
     WIFI_KEXTS=("$HERE"/wifi/kexts/*.kext)
 fi
+# the Partition Manager comes from its own repo's release (partmgr/fetch-partmgr.sh, pinned; bundled in osxLOQ Setup)
+if [ -z "$NOPM" ] && ! bash "$HERE/partmgr/fetch-partmgr.sh"; then
+    echo "! PartMgr.efi could not be downloaded: carrying on without it (an existing copy in OC/Tools stays)"; NOPM=1
+fi
 if [ -z "$DRY" ]; then
     U=${SUDO_USER:-root}; H=$(getent passwd "$U" | cut -d: -f6)
     BK="$H/EFI-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
@@ -65,6 +74,7 @@ if [ -z "$DRY" ]; then
     for k in "${WIFI_KEXTS[@]}"; do rm -rf "$OC/Kexts/$(basename "$k")"; cp -r "$k" "$OC/Kexts/"; done
     [ ${#WIFI_KEXTS[@]} = 0 ] || echo "✓ copied the Realtek Wi-Fi kexts: $(for k in "${WIFI_KEXTS[@]}"; do basename "$k"; done | tr '\n' ' ')"
     cp "${AML[@]}" "$OC/ACPI/"
+    [ -n "$NOPM" ] || { mkdir -p "$OC/Tools"; cp "$HERE/partmgr/PartMgr.efi" "$OC/Tools/"; echo "✓ copied PartMgr.efi (Partition Manager) to OC/Tools"; }
     echo "✓ copied ${#AML[@]} SSDTs: $(cd "$HERE/acpi/out" && ls *.aml | tr '\n' ' ')"
 else
     # dry run: work on a temporary copy so the report is accurate but nothing is written
@@ -72,6 +82,7 @@ else
     cp -r "$EFI" "$TMP/EFI"; EFI="$TMP/EFI"; OC=$(ci "$EFI" OC)
     mkdir -p "$OC/Kexts" "$OC/ACPI"; cp -r "$HERE"/EFI-additions/OC/Kexts/*.kext "$OC/Kexts/"; cp "${AML[@]}" "$OC/ACPI/"
     for k in "${WIFI_KEXTS[@]}"; do rm -rf "$OC/Kexts/$(basename "$k")"; cp -r "$k" "$OC/Kexts/"; done
+    [ -n "$NOPM" ] || { mkdir -p "$OC/Tools"; cp "$HERE/partmgr/PartMgr.efi" "$OC/Tools/"; }
 fi
 
 # the resolved choice goes last, so it overrides an "auto" given on the command line
