@@ -138,6 +138,14 @@ def check(efi, cores=None):
     acpi = [a.get("Path", "") for a in cfg.get("ACPI", {}).get("Add", []) or [] if a.get("Enabled")]
     ec = [a for a in acpi if a.upper().startswith("SSDT-EC")]
     add("ok" if ec else "warn", "SSDT-EC enabled" if ec else "no SSDT-EC in ACPI -> Add (the ACPI step makes it)")
+    osi = [p for p in cfg.get("ACPI", {}).get("Patch", []) or [] if p.get("Enabled")
+           and bytes(p.get("Find", b"")) == b"_OSI" and bytes(p.get("Replace", b"")) == b"XOSI"]
+    xosi = any(x.upper() == "SSDT-XOSI.AML" for x in acpi)
+    if xosi and not osi:
+        add("warn", "SSDT-XOSI is enabled without the _OSI -> XOSI rename: it does nothing, and the trackpad stays off "
+                    "(the OpenCore step adds the rename)")
+    elif osi and not xosi:
+        add("bad", "_OSI -> XOSI rename without SSDT-XOSI: every _OSI call in the firmware fails")
     for k, why in (("PhxBringup.kext", "the Radeon 780M driver (nullarc) needs it"),
                    ("AMFIPass.kext", "nullarc and the Wi-Fi driver need it")):
         if k in on:

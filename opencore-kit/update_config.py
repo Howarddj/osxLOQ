@@ -213,6 +213,25 @@ def main():
         if e.get("Path") not in amls and e.get("Enabled"):
             e["Enabled"] = False; log.append(f"ACPI->Add: disabled {e.get('Path')} (file missing)")
 
+    # SSDT-XOSI only works with the _OSI -> XOSI rename. Lenovo firmware (the LOQ's ELAN trackpad TPDB) switches
+    # I2C devices on only when _OSI reports Windows 2012+; without the rename macOS answers "Darwin" only and the
+    # trackpad stays off. The rename is limited to the DSDT so SSDT-XOSI's own _OSI calls stay _OSI.
+    apatch = cfg["ACPI"].setdefault("Patch", [])
+    xosi_on = any(e.get("Path") == "SSDT-XOSI.aml" and e.get("Enabled") for e in aadd)
+    osi = [p for p in apatch if bytes(p.get("Find", b"")) == b"_OSI" and bytes(p.get("Replace", b"")) == b"XOSI"]
+    if xosi_on and not any(p.get("Enabled") for p in osi):
+        if osi:
+            osi[0]["Enabled"] = True
+        else:
+            apatch.append({"Base": "", "BaseSkip": 0, "Comment": "_OSI to XOSI (DSDT only, for SSDT-XOSI)", "Count": 0,
+                           "Enabled": True, "Find": b"_OSI", "Limit": 0, "Mask": b"", "OemTableId": b"",
+                           "Replace": b"XOSI", "ReplaceMask": b"", "Skip": 0, "TableLength": 0, "TableSignature": b"DSDT"})
+        log.append("ACPI->Patch: _OSI -> XOSI on (SSDT-XOSI is enabled; without it the I2C trackpad stays off)")
+    elif not xosi_on and any(p.get("Enabled") for p in osi):
+        for p in osi:
+            p["Enabled"] = False
+        log.append("ACPI->Patch: _OSI -> XOSI off (no SSDT-XOSI: the firmware's _OSI calls would fail)")
+
     # --- AMD_Vanilla patches ----------------------------------------------------------------------
     cores = a.cores or physical_cores() or 8
     with open(os.path.join(HERE, "amd", "patches.plist"), "rb") as f:

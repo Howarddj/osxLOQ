@@ -7,7 +7,7 @@
 #  - deps.sh: the package manager and package names for Arch, CachyOS, Debian, Ubuntu, Pop!_OS, Fedora, openSUSE;
 #    the copies in opencore-kit/ and tahoe-kit/ are identical
 set -uo pipefail
-R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.0.5
+R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.0.6
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FAILS=0; NN=0
 ok()  { NN=$((NN+1)); printf 'ok    %s\n' "$1"; return 0; }
@@ -90,6 +90,24 @@ o=$(OC_RELEASE_ZIP="$OCZ" bash "$R/tahoe-kit/fix-stick.sh" "$S" 2>&1)
 rm "$S/com.apple.recovery.boot/BaseSystem.dmg"
 o=$(OC_RELEASE_ZIP="$OCZ" bash "$R/tahoe-kit/fix-stick.sh" "$S" 2>&1); [ $? != 0 ] && grep -q "no recovery image" <<<"$o" \
     && ok "fix-stick: a stick without the recovery image is reported, not 'fixed'" || bad "fix-stick without recovery" "$o"
+
+echo "== SSDT-XOSI and the _OSI -> XOSI rename"
+X="$T/xosi"; cp -R "$T/good" "$X"; : > "$X/EFI/OC/ACPI/SSDT-XOSI.aml"
+python3 -c "
+import plistlib,sys; p=sys.argv[1]; c=plistlib.load(open(p,'rb'))
+c['ACPI']['Add'].append({'Comment':'SSDT-XOSI','Enabled':True,'Path':'SSDT-XOSI.aml'}); plistlib.dump(c,open(p,'wb'))" "$X/EFI/OC/config.plist"
+o=$(CHECK_EFI_CPUINFO="$T/cpuinfo" python3 "$R/tahoe-kit/check_efi.py" "$X/EFI" 2>&1)
+grep -q "SSDT-XOSI is enabled without the _OSI -> XOSI rename" <<<"$o" && ok "check_efi.py: SSDT-XOSI without its rename is reported" || bad "XOSI check" "$o"
+o=$(python3 "$R/opencore-kit/update_config.py" "$X/EFI" --cores 16 --realtek-wifi no --intel-wifi no 2>&1)
+n=$(python3 -c "
+import plistlib,sys; c=plistlib.load(open(sys.argv[1],'rb'))
+print(sum(1 for p in c['ACPI']['Patch'] if p['Enabled'] and p['Find']==b'_OSI' and p['Replace']==b'XOSI' and p['TableSignature']==b'DSDT'))" "$X/EFI/OC/config.plist")
+[ "$n" = 1 ] && grep -q "_OSI -> XOSI on" <<<"$o" && ok "update_config.py adds the rename, limited to the DSDT" || bad "XOSI rename added ($n)" "$o"
+python3 "$R/opencore-kit/update_config.py" "$X/EFI" --cores 16 --realtek-wifi no --intel-wifi no >/dev/null 2>&1
+n2=$(python3 -c "
+import plistlib,sys; c=plistlib.load(open(sys.argv[1],'rb')); print(sum(1 for p in c['ACPI']['Patch'] if p['Find']==b'_OSI'))" "$X/EFI/OC/config.plist")
+o=$("$T/oc/Utilities/ocvalidate/ocvalidate.linux" "$X/EFI/OC/config.plist" 2>&1 | tail -1)
+[ "$n2" = 1 ] && grep -q "No issues found" <<<"$o" && ok "a second run adds nothing; ocvalidate passes" || bad "XOSI second run ($n2)" "$o"
 
 echo "== the firmware's OpenCore boot option (boot-entry.sh)"
 B="$T/be"; mkdir -p "$B/EFI/OC"; : > "$B/EFI/OC/OpenCore.efi"
