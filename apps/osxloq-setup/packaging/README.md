@@ -40,7 +40,7 @@ prints what it found.
 
 ## Notes
 
-- The kits are unpacked to `~/.local/share/osxloq-setup/kit-2.3.0/` (`opencore/` and `tahoe/`) and refreshed when the
+- The kits are unpacked to `~/.local/share/osxloq-setup/kit-2.4.0/` (`opencore/` and `tahoe/`) and refreshed when the
   app's copy changes. Your compiled SSDTs and downloads stay there between runs.
 - Without the window: `osxloq-setup --check-efi /efi/EFI` runs the Stick EFI check; the kits' scripts work on their own
   (`opencore-kit/install-into-efi.sh`, `tahoe-kit/make-tahoe-usb.sh` in github.com/Howarddj/osxLOQ).
@@ -54,3 +54,16 @@ Run the app as yourself, not with sudo. Many distributions mount the EFI partiti
 copy of what it checks — OpenCore's config, kexts, drivers, SSDTs and the boot loader — in a folder only you can read;
 nothing on the EFI changes, installs and stick builds still use the real EFI, and the copy is deleted when the app
 closes. Started with sudo or pkexec anyway, the app still follows your desktop's light/dark mode and theme.
+
+## Updates
+
+osxLOQ Setup checks GitHub for a newer version of itself when it starts (turn this off on the *Updates* page, where
+*Check now* is too). A new version is offered with its release notes: *Update now*, *Later* or *Skip this version*. The
+download is checked against the SHA-256 GitHub publishes for the release, installed for your user with its
+`install.sh`, and the app restarts. A release without a published hash is not installed. `osxloq-setup
+--check-updates` does the check in a terminal.
+
+Kexts, the graphics driver (nullarc and NullMoth), the Realtek Wi-Fi driver, the Partition Manager and PyInstaller are
+kept up to date on GitHub: the *Upstream updates* workflow checks them every day, brings in new releases, runs the Linux
+and macOS test suites and, when they pass, publishes a new osxLOQ Setup with them (and the post-install bundle for the
+stick). Updating the app is how they reach you; run the OpenCore step again to put the new kexts in your EFI.

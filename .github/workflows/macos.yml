@@ -11,9 +11,15 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:          # .github/workflows/upstream-track.yml tests an update branch with this workflow
+    inputs:
+      sha:
+        description: commit to check out and test (artifact names carry it)
+        type: string
+        required: false
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ inputs.sha || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -26,6 +32,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || github.sha }}
 
       - name: Newest Xcode 26
         run: |
@@ -37,8 +45,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            work/nullmoth-nvidia-3.1.tar.gz
-            work/nullarc-0.4.0-alpha.zip
+            work/nullmoth-nvidia-*.tar.gz
+            work/nullarc-*.zip
           key: release-assets-${{ hashFiles('build-combined.sh') }}
 
       - name: build-combined.sh
@@ -70,7 +78,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: osxLOQ-postinstall-${{ github.sha }}
+          name: osxLOQ-postinstall-${{ inputs.sha || github.sha }}
           path: |
             postinstall/dist/osxLOQ-postinstall.tar.gz
             postinstall-screens/
@@ -102,7 +110,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: osxLOQ-payload-${{ github.sha }}
+          name: osxLOQ-payload-${{ inputs.sha || github.sha }}
           path: |
             osxLOQ-payload.tar.gz
             osxLOQ-payload.tar.gz.sha256
@@ -117,6 +125,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || github.sha }}
       - name: Cache downloads (OpenCore release, AirPort_RTW89, Wi-Fi stack)
         uses: actions/cache@v4
         with:
@@ -132,7 +142,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: opencore-kit-logs-${{ github.sha }}
+          name: opencore-kit-logs-${{ inputs.sha || github.sha }}
           path: |
             realtek-wifi.log
             partmgr.log
@@ -145,9 +155,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || github.sha }}
       - uses: actions/download-artifact@v4
         with:
-          name: osxLOQ-postinstall-${{ github.sha }}
+          name: osxLOQ-postinstall-${{ inputs.sha || github.sha }}
           path: pi
       - name: exFAT tools
         run: sudo apt-get install -y -qq exfatprogs >/dev/null
@@ -160,10 +172,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || github.sha }}
 
       - uses: actions/download-artifact@v4
         with:
-          name: osxLOQ-payload-${{ github.sha }}
+          name: osxLOQ-payload-${{ inputs.sha || github.sha }}
 
       - name: Unpack the payload macos-26 built
         run: |
@@ -183,6 +197,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: intel-logs-${{ github.sha }}
+          name: intel-logs-${{ inputs.sha || github.sha }}
           path: "*-intel.log"
           retention-days: 14

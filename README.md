@@ -146,6 +146,25 @@ a recent macOS 26 SDK: the 26.5 SDK (Xcode 26.6) builds it, the 26.2 SDK (Xcode 
 The payload each Mac built is attached to the run as an artifact (`osxLOQ-payload-<commit>`, a tarball that keeps file modes), so it can be installed without building.
 None of this loads a kext or touches a GPU: the hosted Macs have neither a Radeon nor an NVIDIA card.
 
+## Upstream updates (`.github/workflows/upstream.yml`)
+
+Every day at 04:41 UTC `tools/upstream.py` looks for new releases of what osxLOQ is built from (`tools/upstream.json`),
+in two tracks:
+
+- **kit**: the kexts in `opencore-kit/EFI-additions` (Lilu, VirtualSMC, VoodooI2C, VoodooPS2, …; RELEASE zips, the same
+  bundle only, checked against the SHA-256 GitHub publishes), AirPort_RTW89 and the Partition Manager (their fetch
+  scripts' version and SHA-256), PyInstaller
+- **graphics**: nullarc and NullMoth (`build-combined.sh`: tag, commit, package and its SHA-256)
+
+Kexts osxLOQ makes or patches itself (PhxBringup, AMFIPass, the USB map) are not touched. A track with something new is
+committed to `auto/upstream-<track>` with osxLOQ Setup's patch version bumped, tested with `apps.yml` and `macos.yml`
+on that commit and, when both pass, merged into main and released as `apps-v<version>` with the app, `SHA256SUMS` and the
+post-install bundle. osxLOQ Setup's update check offers it; `tahoe-kit/get-postinstall.sh` takes the bundle from it.
+When a test fails, a pull request is opened instead and nothing ships (a new graphics release usually needs its combined
+patch ported first). Run it by hand from the Actions tab (*Upstream updates* → *Run workflow*: one track, or without
+releasing). Repository variable `UPSTREAM_AUTO_RELEASE=false` keeps every update to a pull request. Pull requests need
+*Settings → Actions → General → Allow GitHub Actions to create and approve pull requests*.
+
 ## Not verified: needs the laptop
 
 - That NullMoth 3.1's plugin drives nullarc's 780M as well as nullarc's own 2.4.1-based plugin does. See PORTING.md: four nullarc-only features aren't in 3.1.

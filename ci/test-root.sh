@@ -90,7 +90,7 @@ EOF
 chmod 644 "$T/drive.py"
 
 echo "== 2. the app as $U, with the ESP root-only"
-o=$(cd "$T" && sudo -u "$U" env -i HOME="$UHOME" PATH="$T/bin:/usr/local/bin:/usr/bin:/bin" REPO="$R" EFI="$E" \
+o=$(cd "$T" && sudo -u "$U" env -i OSXLOQ_NO_UPDATE_CHECK=1 HOME="$UHOME" PATH="$T/bin:/usr/local/bin:/usr/bin:/bin" REPO="$R" EFI="$E" \
     OSXLOQ_KIT_DIR="$T/kits" CHECK_EFI_CPUINFO="$T/cpuinfo" XDG_CURRENT_DESKTOP=GNOME \
     xvfb-run -a -s "-screen 0 1280x860x24" "$PY" "$T/drive.py" user 2>&1)
 grep -q "^ROOTONLY True" <<<"$o" && ok "the app sees the EFI is root-only" || bad "root_only()" "$o"
@@ -99,7 +99,7 @@ grep -q "^RES ok .*root-only: read with your password" <<<"$o" && ! grep -q "^RE
     && ok "Stick EFI check ran on the copy and passes" || bad "Stick EFI check on the copy" "$(grep '^RES\|Error\|Trace' <<<"$o")"
 grep -q "^EFIVAR $E$" <<<"$o" && ok "the EFI path stays the real one (install and build use it)" || bad "EFI path" "$o"
 
-o=$(cd "$T" && sudo -u "$U" env -i HOME="$UHOME" PATH="$T/bin:/usr/local/bin:/usr/bin:/bin" OSXLOQ_KIT_DIR="$T/kits" \
+o=$(cd "$T" && sudo -u "$U" env -i OSXLOQ_NO_UPDATE_CHECK=1 HOME="$UHOME" PATH="$T/bin:/usr/local/bin:/usr/bin:/bin" OSXLOQ_KIT_DIR="$T/kits" \
     CHECK_EFI_CPUINFO="$T/cpuinfo" "$PY" "$R/apps/osxloq-setup/osxloq_setup.py" --check-efi "$E" 2>&1); rc=$?
 [ $rc = 0 ] && grep -q "root-only: read with your password" <<<"$o" && ok "--check-efi reads the root-only EFI the same way" \
     || bad "--check-efi on a root-only EFI (rc $rc)" "$o"
@@ -112,7 +112,7 @@ sudo -u "$U" env XDG_CURRENT_DESKTOP=KDE bash -c 'exec -a osxloq-fake-session sl
 mkdir -p "$UHOME/.config"; KG="$UHOME/.config/kdeglobals"; [ -e "$KG" ] && cp "$KG" "$T/kg.bak"
 printf '[General]\nColorScheme=BreezeDark\n\n[Colors:Window]\nBackgroundNormal=32,35,38\nForegroundNormal=252,252,252\n\n[Colors:View]\nBackgroundNormal=20,22,24\nForegroundNormal=252,252,252\n\n[Colors:Selection]\nBackgroundNormal=61,174,233\nForegroundNormal=252,252,252\n' > "$KG"
 chown "$U": "$KG"
-o=$(cd "$T" && env -i HOME=/root PATH="$T/bin:/usr/local/bin:/usr/bin:/bin" REPO="$R" SUDO_UID="$UID_" SUDO_USER="$U" \
+o=$(cd "$T" && env -i OSXLOQ_NO_UPDATE_CHECK=1 HOME=/root PATH="$T/bin:/usr/local/bin:/usr/bin:/bin" REPO="$R" SUDO_UID="$UID_" SUDO_USER="$U" \
     OSXLOQ_KIT_DIR="$T/kits" xvfb-run -a -s "-screen 0 1280x860x24" "$PY" "$T/drive.py" theme 2>&1)
 if [ -e "$T/kg.bak" ]; then cp "$T/kg.bak" "$KG"; else rm -f "$KG"; fi
 pkill -u "$U" -f osxloq-fake-session 2>/dev/null

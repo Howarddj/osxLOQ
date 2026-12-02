@@ -11,6 +11,9 @@ Installer USB (the Tahoe kit, tahoe-kit/, bundled):
   6. USB stick     — 32 GB or bigger, never an internal or system disk
   7. Build         — typed ERASE, then make-tahoe-usb.sh; optionally with the osxLOQ Post-Install app on the stick
 Restore EFI backup — puts a backup made by step 3 back.
+Updates — a newer osxLOQ Setup, checked when the app starts and on request (updates.py). Kexts, the graphics driver
+  and the other components it is built from are brought up to date by a GitHub workflow (.github/workflows/upstream.yml),
+  which tests them and publishes a new release; this check is how they reach you.
 Steps that need root run through pkexec. Works on any distribution with one of those package managers.
 """
 import glob, importlib.util, json, os, pwd, queue, re, shutil, subprocess, sys, tempfile, threading, time
@@ -19,11 +22,12 @@ import tkinter as tk
 # shared with the other osxLOQ apps: follow the desktop's light/dark mode, accent colour, GTK/KDE theme and fonts
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "common"))
 import systheme  # noqa: E402
+import updates  # noqa: E402
 
 from tkinter import ttk, filedialog, messagebox
 
 APP = "osxLOQ Setup"
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 MIN_SIZE = 28_000_000_000
 # tool -> what it is for (package names per distribution come from deps.sh)
 TOOLS = [("python3", "config.plist, Apple's catalog"), ("iasl", "compiling the SSDTs"), ("lspci", "hardware check"),
@@ -55,6 +59,15 @@ def bundled(*p):
 def user_info():
     pw = pwd.getpwuid(int(os.environ.get("PKEXEC_UID", os.getuid())))
     return pw.pw_name, pw.pw_dir
+
+
+def desktop_account():
+    """The person using the window: the desktop's user even when started with sudo (user_info() is then root)."""
+    return systheme.desktop_user() or pwd.getpwuid(int(os.environ.get("PKEXEC_UID", os.getuid())))
+
+
+def config_home():
+    return os.environ.get("OSXLOQ_CONFIG_HOME") or desktop_account().pw_dir
 
 
 def kit_dir():
@@ -279,12 +292,17 @@ class App(tk.Tk):
         self.nullarc_var = tk.BooleanVar(value=True); self.partmgr_var = tk.BooleanVar(value=True)
         self.ver_var = tk.StringVar(value="26.6.2"); self.dev_var = tk.StringVar()
         self.pi_var = tk.StringVar(value=newest_postinstall()); self.force_var = tk.BooleanVar(value=False)
+        self.settings = updates.load_settings(config_home())
+        self.autocheck_var = tk.BooleanVar(value=self.settings["check_on_start"])
+        self.app_info = None; self.bg_busy = set()
         self._style()
         self._build()
         self.theme.follow()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.after(80, self._pump)
         self.after(150, self.refresh_system)
+        if self.settings["check_on_start"] and not os.environ.get("OSXLOQ_NO_UPDATE_CHECK"):
+            self.after(1500, lambda: self.check_app(quiet=True))
 
     # ----- look
     def _scale(self):
@@ -323,8 +341,12 @@ class App(tk.Tk):
         b = tk.Label(side, text="    Restore EFI backup", bg=c["side"], fg=c["sidefg"], anchor="w", font=self.f["side"],
                      padx=18, pady=8, cursor="hand2")
         b.pack(fill="x", pady=(12, 0)); b.bind("<Button-1>", lambda e: self.show("restore")); self.nav["restore"] = b
-        tk.Label(side, text=f"v{VERSION}\nkits: {self.kit.replace(user_info()[1], '~')}", bg=c["side"], fg=c["sidedim"],
-                 justify="left", wraplength=int(190*self.k), anchor="w", font=self.f["small"]).pack(side="bottom", fill="x", padx=18, pady=14)
+        b = tk.Label(side, text="    Updates", bg=c["side"], fg=c["sidefg"], anchor="w", font=self.f["side"],
+                     padx=18, pady=8, cursor="hand2")
+        b.pack(fill="x"); b.bind("<Button-1>", lambda e: self.show("updates")); self.nav["updates"] = b
+        self.ver_label = tk.Label(side, text=f"v{VERSION}\nkits: {self.kit.replace(user_info()[1], '~')}", bg=c["side"],
+                                  fg=c["sidedim"], justify="left", wraplength=int(190*self.k), anchor="w", font=self.f["small"])
+        self.ver_label.pack(side="bottom", fill="x", padx=18, pady=14)
 
         main = ttk.Frame(self, padding=(22, 18, 22, 10)); main.pack(side="left", fill="both", expand=True)
         self.host = ttk.Frame(main); self.host.pack(fill="both", expand=True)
@@ -342,7 +364,7 @@ class App(tk.Tk):
         for tag, col in (("ok", c["logok"]), ("warn", c["logwarn"]), ("bad", c["logbad"]), ("cmd", c["logcmd"])):
             self.log.tag_configure(tag, foreground=col)
         self.pages = {}
-        for key in [k for k, _, _ in STEPS] + ["restore"]:
+        for key in [k for k, _, _ in STEPS] + ["restore", "updates"]:
             f = ttk.Frame(self.host); getattr(self, f"_page_{key}")(f); self.pages[key] = f
         self.show("system")
 
@@ -384,7 +406,7 @@ class App(tk.Tk):
         for k, b in self.nav.items():
             b.configure(bg=self.c["sel"] if k == key else self.c["side"], fg=self.c["selfg"] if k == key else self.c["sidefg"])
         {"acpi": self.refresh_acpi, "restore": self.refresh_backups, "stickefi": self.refresh_stick_efi,
-         "usb": self.refresh_disks, "build": self.refresh_summary}.get(key, lambda: None)()
+         "usb": self.refresh_disks, "build": self.refresh_summary, "updates": self.show_updates}.get(key, lambda: None)()
 
     def mark(self, key, ok):
         i = [k for k, _, _ in STEPS].index(key) + 1
@@ -996,6 +1018,170 @@ class App(tk.Tk):
         self.run_steps("Restoring", [as_root(["bash", "-c", script, "restore", efi, sel[0]])],
                        done=lambda: (setattr(self, "efi_result", []), self.forget_efi_copy(efi)))
 
+    # ================================================================= updates
+    def _page_updates(self, f):
+        self.header(f, "Updates", "New versions of osxLOQ Setup, from GitHub. The download is checked against the SHA-256 "
+                    "the release publishes, installed for your user, and the app restarts.")
+        card = self.card(f)
+        row = ttk.Frame(card, style="Panel.TFrame"); row.pack(fill="x")
+        ttk.Label(row, text="osxLOQ Setup", style="H2.TLabel").pack(side="left")
+        self.app_lab = ttk.Label(row, text=f"v{VERSION}", style="Mute.TLabel"); self.app_lab.pack(side="left", padx=12)
+        self.btn_appupd = ttk.Button(row, text="Update…", style="Accent.TButton", command=self.update_app)
+        self.btn_appupd.pack(side="right"); self.btn_appupd.state(["disabled"])
+        ttk.Button(row, text="Check now", command=lambda: self.check_app(quiet=False)).pack(side="right", padx=8)
+        ttk.Checkbutton(card, text="Check for a new version when the app starts", variable=self.autocheck_var,
+                        command=self.save_autocheck).pack(anchor="w", pady=(8, 0))
+
+        card = self.card(f, fill="both", expand=True, pady=(10, 0))
+        row = ttk.Frame(card, style="Panel.TFrame"); row.pack(fill="x")
+        self.notes_title = ttk.Label(row, text="What's new", style="H2.TLabel"); self.notes_title.pack(side="left")
+        ttk.Button(row, text="Release page", command=self.open_release).pack(side="right")
+        self.notes = tk.Text(card, height=8, wrap="word", font=self.f["small"], bg=self.c["logbg"], fg=self.c["logfg"],
+                             relief="flat", padx=10, pady=8)
+        self.notes.pack(fill="both", expand=True, pady=(8, 0))
+        self.notes.insert("1.0", "Checking…"); self.notes.configure(state="disabled")
+        self.wrap_label(card, "Kexts, the graphics driver (nullarc and NullMoth), the Realtek Wi-Fi driver and the "
+                              "Partition Manager are kept up to date on GitHub: a daily workflow brings in their new "
+                              "releases, runs osxLOQ's tests and publishes a new osxLOQ Setup with them. Updating the app "
+                              "is how they reach you; the OpenCore step then puts the new kexts in your EFI, and the "
+                              "post-install bundle for the stick comes with the same release.").pack(anchor="w", fill="x", pady=(8, 0))
+
+    def show_updates(self):
+        if self.app_info is None and "app" not in self.bg_busy:
+            self.check_app(quiet=True, announce=False)
+
+    def bg(self, key, fn, done):
+        """Run fn() in a thread (network); done(result or the exception) runs in the window's thread."""
+        if key in self.bg_busy:
+            return
+        self.bg_busy.add(key)
+        def work():
+            try:
+                res = fn()
+            except Exception as e:             # UpdateError, or anything unexpected: shown, never raised in a thread
+                res = e
+            self.q.put(("call", (lambda r: (self.bg_busy.discard(key), done(r)), res)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def say(self, text):
+        self.q.put(("line", text))
+
+    def save_autocheck(self):
+        self.settings["check_on_start"] = bool(self.autocheck_var.get())
+        self.write_settings()
+
+    def write_settings(self):
+        u = desktop_account()
+        try:
+            updates.save_settings(config_home(), self.settings, owner=(u.pw_uid, u.pw_gid))
+        except OSError as e:
+            self.say(f"! could not save settings: {e}")
+
+    # ----- the app
+    def check_app(self, quiet=False, announce=True):
+        if not quiet:
+            self.status.configure(text="Checking for a new osxLOQ Setup…", foreground=self.c["sel"])
+        self.bg("app", lambda: updates.check_app(VERSION), lambda r: self.app_checked(r, quiet, announce))
+
+    def app_checked(self, r, quiet, announce):
+        if isinstance(r, Exception):
+            self.app_lab.configure(text=f"v{VERSION} · couldn't check")      # the page says why; startup stays silent
+            self.notes_title.configure(text="Update check")
+            self.notes.configure(state="normal"); self.notes.delete("1.0", "end"); self.notes.insert("1.0", str(r))
+            self.notes.configure(state="disabled")
+            if not quiet:
+                self.say(f"✗ update check: {r}"); self.status.configure(text="Update check failed", foreground=self.c["bad"])
+            return                              # the check at startup stays silent when offline
+        self.app_info = r
+        if not r.get("latest"):
+            self.app_lab.configure(text=f"v{VERSION} · no releases published yet")
+        elif r["newer"]:
+            self.app_lab.configure(text=f"v{VERSION} · v{r['latest']} is available")
+            self.ver_label.configure(text=f"v{VERSION}  ·  v{r['latest']} available\n" + self.ver_label.cget("text").split("\n", 1)[1],
+                                     fg=self.c["sel"])
+        else:
+            self.app_lab.configure(text=f"v{VERSION} · the latest")
+        self.btn_appupd.state(["!disabled"] if r.get("newer") else ["disabled"])
+        rel = r.get("latest")
+        self.notes_title.configure(text=f"What's new in v{rel}" if rel else "What's new")
+        self.notes.configure(state="normal"); self.notes.delete("1.0", "end")
+        self.notes.insert("1.0", (r.get("notes") or "No release notes.") if rel else "No osxLOQ Setup release has been published yet.")
+        self.notes.configure(state="disabled")
+        if not quiet:
+            self.status.configure(text="Update check done", foreground=self.c["ok"])
+            self.say(f"! osxLOQ Setup v{r['latest']} is available (you have v{VERSION})" if r.get("newer")
+                     else f"✓ osxLOQ Setup v{VERSION} is the latest" if r.get("latest") else "! no osxLOQ Setup release published yet")
+        if r.get("newer") and announce and (not quiet or self.settings.get("skip_version") != r["latest"]):
+            self.offer_update(r)
+
+    def offer_update(self, r):
+        d = tk.Toplevel(self); d.title(APP); d.transient(self); d.configure(bg=self.c["bg"])
+        fr = ttk.Frame(d, padding=18); fr.pack(fill="both", expand=True)
+        ttk.Label(fr, text=f"osxLOQ Setup v{r['latest']} is available", style="H2.TLabel").pack(anchor="w")
+        ttk.Label(fr, text=f"You have v{VERSION}. The update is downloaded from GitHub, checked against its published "
+                           "SHA-256 and installed for your user; the app then restarts.", style="Mute.TLabel",
+                  wraplength=int(460*self.k), justify="left").pack(anchor="w", pady=(4, 8))
+        notes = re.sub(r"\n{3,}", "\n\n", r.get("notes") or "").strip()
+        if notes:
+            t = tk.Text(fr, height=9, width=64, wrap="word", font=self.f["small"], bg=self.c["logbg"], fg=self.c["logfg"],
+                        relief="flat", padx=8, pady=6)
+            t.insert("1.0", notes); t.configure(state="disabled"); t.pack(fill="both", expand=True)
+        row = ttk.Frame(fr); row.pack(fill="x", pady=(12, 0))
+        def act(what):
+            d.destroy()
+            if what == "update":
+                self.update_app()
+            elif what == "skip":
+                self.settings["skip_version"] = r["latest"]; self.write_settings()
+        ttk.Button(row, text="Update now", style="Accent.TButton", command=lambda: act("update")).pack(side="right")
+        ttk.Button(row, text="Later", command=lambda: act("later")).pack(side="right", padx=8)
+        ttk.Button(row, text="Skip this version", command=lambda: act("skip")).pack(side="left")
+        d.bind("<Escape>", lambda e: act("later"))
+        self.offer_dialog = d
+
+    def update_app(self):
+        r = self.app_info
+        if not r or not r.get("newer") or self.busy:
+            return
+        work = tempfile.mkdtemp(prefix="osxloq-update-")
+        self.status.configure(text=f"Downloading osxLOQ Setup v{r['latest']}…", foreground=self.c["sel"])
+        self.say(f"$ download osxLOQ Setup v{r['latest']} ({r['asset']['name'] if r.get('asset') else '?'})")
+        self.bg("appdl", lambda: updates.fetch_app(r, work), lambda res: self.app_fetched(res, r, work))
+
+    def app_fetched(self, res, r, work):
+        if isinstance(res, Exception):
+            shutil.rmtree(work, ignore_errors=True)
+            self.say(f"✗ {res}"); self.status.configure(text="Update failed", foreground=self.c["bad"]); return
+        self.say(f"✓ v{r['latest']} downloaded; SHA-256 matches the release")
+        cmd = ["bash", os.path.join(res, "install.sh")]
+        acct = desktop_account(); user, home = acct.pw_name, acct.pw_dir
+        if os.geteuid() == 0 and acct.pw_uid != 0:      # started with sudo: install for the user, as the user
+            os.chown(work, acct.pw_uid, acct.pw_gid)
+            for root, ds, fs in os.walk(work):
+                for x in ds + fs:
+                    os.lchown(os.path.join(root, x), acct.pw_uid, acct.pw_gid)
+            cmd = ["runuser", "-u", user, "--", "env", f"HOME={home}"] + cmd
+        def done():
+            shutil.rmtree(work, ignore_errors=True)
+            if self.last_rc != 0:
+                return
+            new = os.path.join(home, ".local", "bin", "osxloq-setup")
+            if os.path.isfile(new) and messagebox.askyesno(APP, f"osxLOQ Setup v{r['latest']} is installed. Restart it now?"):
+                self.cleanup(); self.destroy()
+                os.execv(new, [new])
+        self.run_steps(f"Installing v{r['latest']}", [cmd], done=done)
+
+    def open_release(self):
+        url = (self.app_info or {}).get("url") or "https://github.com/Howarddj/osxLOQ/releases"
+        acct = desktop_account()
+        cmd = ["xdg-open", url]
+        if os.geteuid() == 0 and acct.pw_uid != 0:
+            cmd = ["runuser", "-u", acct.pw_name, "--"] + cmd
+        try:
+            subprocess.Popen(cmd, env=child_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            self.say(f"! open {url} in your browser")
+
     # ================================================================= running commands
     def run_steps(self, title, cmds, done=None, stdin=None):
         if self.busy:
@@ -1044,6 +1230,10 @@ class App(tk.Tk):
         try:
             while True:
                 kind, val = self.q.get_nowait()
+                if kind == "call":            # a function run by self.bg() finished: its callback runs here
+                    cb, res = val
+                    cb(res)
+                    continue
                 if kind == "done":
                     title, rc, done = val
                     self.busy = False; self.last_rc = rc
@@ -1106,6 +1296,14 @@ def main():
         r = subprocess.run(["python3", "-c", "import plistlib, pyexpat; print('python3 OK, expat', pyexpat.EXPAT_VERSION)"],
                            capture_output=True, text=True, env=child_env())
         print((r.stdout + r.stderr).strip()); sys.exit(r.returncode)
+    if "--check-updates" in sys.argv:  # the app's update check, without the window
+        try:
+            a = updates.check_app(VERSION)
+        except updates.UpdateError as e:
+            print(f"✗ {e}"); sys.exit(1)
+        print(f"! osxLOQ Setup v{a['latest']} is available (you have v{VERSION}): {a.get('url')}" if a["newer"]
+              else f"✓ osxLOQ Setup v{VERSION} is the latest" if a["latest"] else "! no osxLOQ Setup release published yet")
+        sys.exit(0)
     if "--check-efi" in sys.argv:      # the Stick EFI check, without the window
         i = sys.argv.index("--check-efi")
         efi = sys.argv[i + 1] if len(sys.argv) > i + 1 else guess_efi()[0]

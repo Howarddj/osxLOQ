@@ -1,0 +1,168 @@
+name: Upstream track
+
+# One track of .github/workflows/upstream.yml: update -> test (apps.yml, macos.yml on the update commit) -> release,
+# or a pull request when a test fails. Commits are made by github-actions[bot]; the release is made here (a release
+# made with GITHUB_TOKEN would not start apps.yml's release job), with the app, SHA256SUMS and the post-install bundle.
+on:
+  workflow_call:
+    inputs:
+      track:
+        type: string
+        required: true
+      release:
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      changed: ${{ steps.apply.outputs.changed }}
+      sha: ${{ steps.push.outputs.sha }}
+      version: ${{ steps.apply.outputs.version }}
+      branch: auto/upstream-${{ inputs.track }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: What is new upstream (${{ inputs.track }})
+        id: apply
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OSXLOQ_CACHE_DIR: ${{ runner.temp }}/gh-cache
+        run: |
+          python3 tools/upstream.py apply --track "${{ inputs.track }}" --notes notes.md > result.json
+          cat result.json
+          echo "changed=$(python3 -c 'import json; print(str(json.load(open("result.json"))["changed"]).lower())')" >> "$GITHUB_OUTPUT"
+          echo "version=$(python3 -c 'import json; print(json.load(open("result.json")).get("version", ""))')" >> "$GITHUB_OUTPUT"
+          { echo "### Upstream (${{ inputs.track }})"; [ -f notes.md ] && cat notes.md || echo "Nothing new."; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Commit to auto/upstream-${{ inputs.track }}
+        id: push
+        if: steps.apply.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          b=auto/upstream-${{ inputs.track }}
+          git checkout -B "$b"
+          git add -A opencore-kit apps build-combined.sh ci tools
+          { echo "Upstream updates (${{ inputs.track }}): osxLOQ Setup ${{ steps.apply.outputs.version }}"; echo;
+            grep '^- ' notes.md | sed 's/\*\*//g; s/ (\[release\].*//'; } > msg.txt
+          git commit -q -F msg.txt
+          git push -f origin "$b"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.apply.outputs.changed == 'true'
+        with:
+          name: upstream-${{ inputs.track }}-notes
+          path: |
+            notes.md
+            result.json
+
+  linux:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    uses: ./.github/workflows/apps.yml
+    with:
+      sha: ${{ needs.update.outputs.sha }}
+
+  macos:
+    needs: update
+    if: needs.update.outputs.changed == 'true'
+    uses: ./.github/workflows/macos.yml
+    with:
+      sha: ${{ needs.update.outputs.sha }}
+
+  release:
+    needs: [update, linux, macos]
+    if: needs.update.outputs.changed == 'true' && inputs.release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      SHA: ${{ needs.update.outputs.sha }}
+      BRANCH: ${{ needs.update.outputs.branch }}
+      VERSION: ${{ needs.update.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-apps-${{ needs.update.outputs.sha }}
+          path: dist/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: osxLOQ-postinstall-${{ needs.update.outputs.sha }}
+          path: dist/postinstall
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream-${{ inputs.track }}-notes
+          path: dist/notes
+      - name: Merge into main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git fetch -q origin "$BRANCH"
+          if git merge-base --is-ancestor HEAD "$SHA"; then
+            git merge -q --ff-only "$SHA"
+          else
+            # main moved while the tests ran: merge, as long as nothing conflicts (else the pull request job takes over)
+            git merge -q --no-edit "$SHA" -m "Merge upstream updates (${{ inputs.track }}): osxLOQ Setup $VERSION"
+          fi
+          git push origin HEAD:main
+          git push -q origin --delete "$BRANCH" || true
+      - name: Release osxLOQ Setup ${{ needs.update.outputs.version }}
+        run: |
+          mkdir -p out
+          cp "$(find dist/linux -name osxloq-setup.zip | head -1)" out/
+          pi=$(find dist/postinstall -name osxLOQ-postinstall.tar.gz | head -1); [ -n "$pi" ] && cp "$pi" out/
+          (cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          gh release create "apps-v$VERSION" out/* --target main --title "osxLOQ Setup $VERSION" \
+            --notes-file dist/notes/notes.md
+          echo "Released [apps-v$VERSION](https://github.com/${{ github.repository }}/releases/tag/apps-v$VERSION)" >> "$GITHUB_STEP_SUMMARY"
+
+  pull-request:
+    needs: [update, linux, macos, release]
+    if: always() && needs.update.outputs.changed == 'true' && (needs.linux.result != 'success' || needs.macos.result != 'success' || needs.release.result != 'success')
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      BRANCH: ${{ needs.update.outputs.branch }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: upstream-${{ inputs.track }}-notes
+      - name: Open or update the pull request
+        run: |
+          run="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          {
+            echo "Updates from upstream (${{ inputs.track }}) that were **not released automatically**:"
+            echo
+            echo "- Linux tests: ${{ needs.linux.result }}"
+            echo "- macOS build + tests: ${{ needs.macos.result }}"
+            echo "- release: ${{ needs.release.result }} (skipped = automatic release is off, or a test failed)"
+            echo
+            echo "Run: $run"
+            echo
+            sed -n '3,$p' notes.md
+          } > body.md
+          n=$(gh pr list -R "${{ github.repository }}" --head "$BRANCH" --state open --json number -q '.[0].number')
+          if [ -n "$n" ]; then
+            gh pr edit "$n" -R "${{ github.repository }}" --body-file body.md
+            gh pr comment "$n" -R "${{ github.repository }}" --body "New run: $run"
+          else
+            gh pr create -R "${{ github.repository }}" --head "$BRANCH" --base main \
+              --title "Upstream updates (${{ inputs.track }}): osxLOQ Setup ${{ needs.update.outputs.version }}" --body-file body.md
+          fi

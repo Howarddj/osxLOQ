@@ -1,0 +1,49 @@
+name: Upstream updates
+
+# Every day: is anything osxLOQ is built from newer upstream? (tools/upstream.py, tools/upstream.json)
+#   kit       the kexts the OpenCore kit ships, the Realtek Wi-Fi driver, the Partition Manager, PyInstaller
+#   graphics  nullarc (Radeon 780M) and NullMoth (RTX 4060), from which build-combined.sh builds the graphics package
+# Each track is brought in on its own branch (auto/upstream-<track>), tested with the Linux and macOS workflows and, when
+# both pass, merged into main and released as a new osxLOQ Setup (apps-v*), with the post-install bundle for the stick.
+# The app's own update check then offers it. A track whose tests fail opens a pull request instead, and nothing ships;
+# the other track is not held back (a new graphics release whose combined patch needs porting, say).
+# The tracks run one after the other, so the second starts from the main the first may have just released.
+#
+# Settings: Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests" (for the pull
+# request when tests fail). Repository variable UPSTREAM_AUTO_RELEASE=false: test and open pull requests, but never
+# merge or release by itself.
+on:
+  schedule:
+    - cron: "41 4 * * *"      # 04:41 UTC daily
+  workflow_dispatch:
+    inputs:
+      track:
+        description: which track
+        type: choice
+        options: [all, kit, graphics]
+        default: all
+      release:
+        description: merge and release when the tests pass (otherwise a pull request)
+        type: boolean
+        default: true
+
+concurrency:
+  group: upstream-updates
+  cancel-in-progress: false
+
+permissions:
+  contents: write        # the update branch, main, the release
+  pull-requests: write   # a pull request when the tests fail
+  actions: read
+
+jobs:
+  track:
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        track: ${{ fromJSON(inputs.track == 'kit' && '["kit"]' || inputs.track == 'graphics' && '["graphics"]' || '["kit","graphics"]') }}
+    uses: ./.github/workflows/upstream-track.yml
+    with:
+      track: ${{ matrix.track }}
+      release: ${{ (github.event_name == 'schedule' || inputs.release) && vars.UPSTREAM_AUTO_RELEASE != 'false' }}
