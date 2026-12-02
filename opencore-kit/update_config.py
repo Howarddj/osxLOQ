@@ -156,6 +156,23 @@ def partmgr_entry(cfg, oc, log, enable=True):
                 log.append("Misc->Tools: switched off Partition Manager" + ("" if have else " (PartMgr.efi not in OC/Tools)"))
 
 
+def macserial(model):
+    """(serial, board serial) for an SMBIOS model, from macserial (fetch-macserial.sh: the matching OpenCore release)."""
+    import subprocess, tempfile
+    w = tempfile.mkdtemp(prefix="macserial-")
+    try:
+        exe = subprocess.run(["bash", os.path.join(HERE, "fetch-macserial.sh"), w], capture_output=True, text=True, check=True).stdout.strip().splitlines()[-1]
+        out = subprocess.run([exe, "-m", model, "-n", "1"], capture_output=True, text=True, check=True).stdout
+    except (subprocess.CalledProcessError, OSError, IndexError) as e:
+        sys.exit(f"✗ macserial: {getattr(e, 'stderr', '') or e}")
+    finally:
+        shutil.rmtree(w, ignore_errors=True)
+    m = re.search(r"^\s*(\w{10,14})\s*\|\s*(\w{13,20})\s*$", out, re.M)
+    if not m:
+        sys.exit(f"✗ macserial gave no serial for {model}: {out.strip()[:200]}")
+    return m.group(1), m.group(2)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("efi", help="EFI folder (the one containing OC/)")
@@ -166,6 +183,9 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--no-nullarc", action="store_true", help="don't touch boot-args / SIP / SecureBootModel")
     ap.add_argument("--no-partmgr", action="store_true", help="switch off the Partition Manager entry in the picker")
+    ap.add_argument("--tahoe-fixes", action="store_true",
+                    help="apply what macOS Tahoe needs to boot from this EFI (tahoe_fixes.py: SMBIOS model and serials, "
+                         "memory quirks, CPU, HPET, APFS, NVRAM)")
     a = ap.parse_args()
 
     oc = os.path.join(a.efi, "OC")
@@ -325,6 +345,12 @@ def main():
 
     # --- Misc -> Tools: the partition manager -------------------------------------------------------
     partmgr_entry(cfg, oc, log, not a.no_partmgr)
+
+    # --- macOS Tahoe fixes (tahoe_fixes.py) ---------------------------------------------------------
+    if a.tahoe_fixes:
+        sys.path.insert(0, HERE)
+        import tahoe_fixes
+        tahoe_fixes.fix(cfg, a.dry_run, log, macserial=macserial, reference=REFERENCE)
 
     # --- review list -------------------------------------------------------------------------------
     diffs = []

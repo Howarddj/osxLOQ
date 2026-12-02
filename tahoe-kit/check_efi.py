@@ -108,6 +108,14 @@ def check(efi, cores=None):
                 add("ok", f"AMD_Vanilla kernel patches ({len(patches)} enabled), core count {sorted(vals)[0] if vals else '?'}")
         if not cfg.get("Kernel", {}).get("Quirks", {}).get("ProvideCurrentCpuInfo"):
             add("warn", "Kernel -> Quirks -> ProvideCurrentCpuInfo is off (AMD needs it on macOS 13+)")
+    bq = cfg.get("Booter", {}).get("Quirks", {})
+    if bq.get("DevirtualiseMmio"):
+        add("bad", "Booter -> Quirks -> DevirtualiseMmio is on: on this laptop macOS panics with a page fault 0.37 s into "
+                   "boot (it unmaps the flash the firmware's NVRAM code uses). The OpenCore step's Tahoe fixes switch it off")
+    mlb = str(cfg.get("PlatformInfo", {}).get("Generic", {}).get("MLB", ""))
+    if re.fullmatch(r"[A-Z]{0,3}0{6,}[0-9]?", mlb.upper()) or not mlb:
+        add("warn", f"the board serial (MLB) is a placeholder ({mlb or 'empty'}): macOS boots, but Apple services "
+                    "(iCloud, iMessage) won't. The OpenCore step's Tahoe fixes generate real ones")
     model = cfg.get("PlatformInfo", {}).get("Generic", {}).get("SystemProductName", "")
     if model in TAHOE_MODELS:
         add("ok", f"SMBIOS {model}: macOS 26 boots on it")

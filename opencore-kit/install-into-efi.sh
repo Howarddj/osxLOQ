@@ -3,10 +3,13 @@
 #
 #   sudo ./acpi/build-acpi.sh                 # 1. compile SSDTs from THIS laptop (writes acpi/out/)
 #   sudo ./install-into-efi.sh [EFI] [--dry-run] [--cores N] [--intel-wifi yes|no] [--realtek-wifi auto|yes|no] [--no-nullarc]
-#                              [--no-partmgr]
+#                              [--no-partmgr] [--tahoe-fixes]
 #
 # Also puts the Partition Manager (PartMgr.efi, github.com/Howarddj/opencore-partmgr, fetched pinned by
 # partmgr/fetch-partmgr.sh) into EFI/OC/Tools and the OpenCore picker; --no-partmgr switches it off.
+# --tahoe-fixes: what macOS Tahoe needs to boot from this EFI after installing (tahoe_fixes.py): a Mac model it accepts,
+# with new serials from macserial only when the model or the serials need it, the memory quirks this laptop needs, CPU,
+# HPET, APFS and NVRAM settings. --dry-run lists them first.
 #
 # --realtek-wifi (default auto: on when lspci shows an rtw89 card such as the RTL8852BE, 10ec:b852): downloads the
 # pinned AirPort_RTW89 0.7.1 + Ventura Wi-Fi stack (wifi/fetch-realtek-wifi.sh) and wires them in.

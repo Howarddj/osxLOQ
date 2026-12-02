@@ -5,6 +5,7 @@ This laptop (the OpenCore kit, opencore-kit/, bundled):
   1. System check  — tools for every step (installed with pacman, apt, dnf or zypper: deps.sh), CPU, GPUs, Wi-Fi, ESP
   2. ACPI tables   — dumps this laptop's ACPI tables, generates and compiles the SSDTs
   3. OpenCore      — previews, then copies kexts + SSDTs into the EFI and updates config.plist (backup first)
+                     with “Make macOS Tahoe boot from this EFI” (on): opencore-kit/tahoe_fixes.py
 Installer USB (the Tahoe kit, tahoe-kit/, bundled):
   4. macOS version — the Tahoe full installers Apple still serves (default 26.6.2)
   5. Stick EFI     — the EFI the stick boots (the one step 3 prepared), checked by check_efi.py: it must boot macOS here
@@ -27,7 +28,7 @@ import updates  # noqa: E402
 from tkinter import ttk, filedialog, messagebox
 
 APP = "osxLOQ Setup"
-VERSION = "2.4.0"
+VERSION = "2.5.0"
 MIN_SIZE = 28_000_000_000
 # tool -> what it is for (package names per distribution come from deps.sh)
 TOOLS = [("python3", "config.plist, Apple's catalog"), ("iasl", "compiling the SSDTs"), ("lspci", "hardware check"),
@@ -290,6 +291,7 @@ class App(tk.Tk):
         self.efi_var = tk.StringVar(); self.cores_var = tk.IntVar(value=0)
         self.wifi_var = tk.StringVar(value="auto"); self.rtw_var = tk.StringVar(value="auto")
         self.nullarc_var = tk.BooleanVar(value=True); self.partmgr_var = tk.BooleanVar(value=True)
+        self.tahoe_var = tk.BooleanVar(value=True)
         self.ver_var = tk.StringVar(value="26.6.2"); self.dev_var = tk.StringVar()
         self.pi_var = tk.StringVar(value=newest_postinstall()); self.force_var = tk.BooleanVar(value=False)
         self.settings = updates.load_settings(config_home())
@@ -519,7 +521,7 @@ class App(tk.Tk):
     def _page_opencore(self, f):
         self.header(f, "OpenCore", "Copies the kexts (plus the Realtek Wi-Fi kexts if you have that card) and your SSDTs into "
                     "the EFI, then updates config.plist: kext order, ACPI entries, AMD patches with your core count, nullarc "
-                    "boot settings, and the Partition Manager entry in the picker. A full backup of the EFI is saved to your home folder first. The USB stick is built from this EFI.")
+                    "boot settings, the Partition Manager entry in the picker, and what macOS Tahoe needs to boot from this EFI. A full backup of the EFI is saved to your home folder first. The USB stick is built from this EFI.")
         card = self.card(f)
         g = ttk.Frame(card, style="Panel.TFrame"); g.pack(fill="x"); g.columnconfigure(1, weight=1)
         ttk.Label(g, text="EFI folder", style="Panel.TLabel").grid(row=0, column=0, sticky="w", pady=4)
@@ -531,7 +533,7 @@ class App(tk.Tk):
         ttk.Label(g, text="Intel Wi-Fi kexts", style="Panel.TLabel").grid(row=3, column=0, sticky="w", pady=4)
         ttk.Combobox(g, textvariable=self.wifi_var, values=("auto", "yes", "no"), width=8, state="readonly").grid(row=3, column=1, sticky="w", padx=8)
         ttk.Label(g, text="Realtek Wi-Fi", style="Panel.TLabel").grid(row=4, column=0, sticky="w", pady=4)
-        rw = ttk.Frame(g, style="Panel.TFrame"); rw.grid(row=4, column=1, sticky="w", padx=8)
+        rw = ttk.Frame(g, style="Panel.TFrame"); rw.grid(row=4, column=1, columnspan=2, sticky="w", padx=8)
         ttk.Combobox(rw, textvariable=self.rtw_var, values=("auto", "yes", "no"), width=8, state="readonly").pack(side="left")
         ttk.Label(rw, text="RTL8852BE: AirPort_RTW89 0.7.1 (preview; keep a USB EFI at hand)", style="Mute.TLabel").pack(side="left", padx=8)
         ttk.Checkbutton(g, text="Apply nullarc boot settings", variable=self.nullarc_var,
@@ -540,7 +542,12 @@ class App(tk.Tk):
         ttk.Checkbutton(g, text="Partition Manager in the OpenCore picker", variable=self.partmgr_var,
                         style="Panel.TCheckbutton").grid(row=7, column=1, sticky="w", padx=8, pady=(8, 0))
         ttk.Label(g, text=f"PartMgr.efi {partmgr_version(self.ockit)}: GParted-style, before any OS starts; resizes FAT32 and ext4, drag to resize, light/dark theme",
-                  style="Mute.TLabel").grid(row=8, column=1, sticky="w", padx=30)
+                  style="Mute.TLabel", wraplength=int(540*self.k), justify="left").grid(row=8, column=1, columnspan=2, sticky="w", padx=30)
+        ttk.Checkbutton(g, text="Make macOS Tahoe boot from this EFI after installing", variable=self.tahoe_var,
+                        style="Panel.TCheckbutton").grid(row=9, column=1, sticky="w", padx=8, pady=(8, 0))
+        ttk.Label(g, text="a Mac model Tahoe accepts (new serials only if needed), the memory settings this laptop needs, "
+                          "CPU, HPET, APFS and NVRAM fixes", style="Mute.TLabel", wraplength=int(540*self.k),
+                  justify="left").grid(row=10, column=1, columnspan=2, sticky="w", padx=30)
         row = ttk.Frame(card, style="Panel.TFrame"); row.pack(fill="x", pady=(14, 0))
         ttk.Button(row, text="Preview changes", command=lambda: self.install(dry=True)).pack(side="left")
         self.btn_install = ttk.Button(row, text="Install into EFI", style="Accent.TButton", command=lambda: self.install(dry=False))
@@ -578,6 +585,8 @@ class App(tk.Tk):
             cmd.append("--no-nullarc")
         if not self.partmgr_var.get():
             cmd.append("--no-partmgr")
+        if self.tahoe_var.get():
+            cmd.append("--tahoe-fixes")
         if dry:
             cmd.append("--dry-run")
         return as_root(cmd)
