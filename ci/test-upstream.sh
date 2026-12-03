@@ -32,9 +32,10 @@ KD="$W/opencore-kit/EFI-additions/OC/Kexts"
 kv() { python3 -c "import plistlib,sys; d=plistlib.load(open(sys.argv[1]+'/Contents/Info.plist','rb')); print(d.get('CFBundleShortVersionString') or d.get('CFBundleVersion'))" "$KD/$1.kext"; }
 LILU=$(kv Lilu); VI2C=$(kv VoodooI2C)
 
-python3 - "$SRV" "$API" "$KD" "$PYI" <<'EOF'
+PMV=$(sed -n 's/^VERSION=//p' "$W/opencore-kit/partmgr/fetch-partmgr.sh"); PMN=$(awk -F. '{print $1"."$2+1}' <<<"$PMV")
+python3 - "$SRV" "$API" "$KD" "$PYI" "$PMN" <<'EOF'
 import hashlib, json, os, plistlib, shutil, sys, zipfile
-srv, api, kd, pyi = sys.argv[1:]
+srv, api, kd, pyi, pmn = sys.argv[1:]
 def sha(p): return hashlib.sha256(open(p, "rb").read()).hexdigest()
 def put(path, data):
     p = os.path.join(srv, path); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "wb").write(data); return p
@@ -76,13 +77,13 @@ save("repos/luuumi-dev/nullarc/releases", [rel("v0.5.0-alpha", [asset("nullarc-0
                                                                 asset("PhxBringup.kext-0.5.0-alpha.zip", "dl/PhxBringup.kext-0.5.0-alpha.zip")], pre=True)])
 save("repos/luuumi-dev/nullarc/commits/v0.5.0-alpha", {"sha": "c" * 40})
 save("repos/nullmoth/nvidia-macos-driver/releases", [rel("v3.1", [])])
-# AirPort_RTW89 0.8.0-BETA with SHA256SUMS; the Partition Manager 1.3; PyInstaller one minor up
+# AirPort_RTW89 0.8.0-BETA with SHA256SUMS; the Partition Manager one minor up; PyInstaller one minor up
 put("dl/AirPort_RTW89-0.8.0.zip", b"rtw89 0.8.0")
 put("dl/SHA256SUMS", f"{sha(os.path.join(srv, 'dl/AirPort_RTW89-0.8.0.zip'))}  AirPort_RTW89-0.8.0.zip\n".encode())
 save("repos/FranciumOS-org/AirPort_RTW89/releases", [rel("v0.8.0-BETA", [asset("AirPort_RTW89-0.8.0.zip", "dl/AirPort_RTW89-0.8.0.zip", digest=False),
      {"name": "SHA256SUMS", "browser_download_url": f"{api}/dl/SHA256SUMS", "digest": None}], pre=True)])
-put("dl/PartMgr.efi", b"partmgr 1.3")
-save("repos/Howarddj/opencore-partmgr/releases", [rel("v1.3", [asset("PartMgr.efi", "dl/PartMgr.efi")])])
+put("dl/PartMgr.efi", f"partmgr {pmn}".encode())
+save("repos/Howarddj/opencore-partmgr/releases", [rel(f"v{pmn}", [asset("PartMgr.efi", "dl/PartMgr.efi")])])
 x, y, z = (int(v) for v in pyi.split("."))
 save("pypi/pyinstaller/json", {"info": {"version": f"{x}.{y + 1}.0"}})
 json.dump({"lilu": nl, "pyi": f"{x}.{y + 1}.0", "nullarc_sha": sha(os.path.join(srv, "dl/nullarc-0.5.0-alpha.zip")),
@@ -97,7 +98,7 @@ before=$(snap)
 o=$(cd "$W" && python3 tools/upstream.py check 2>&1)
 for want in "Lilu.kext: $LILU -> $(X lilu)" "VoodooI2C.kext: $VI2C -> 9.9.9" "VoodooI2CHID.kext: $VI2C -> 9.9.9" \
             "nullarc (Radeon 780M driver): v0.4.0-alpha -> v0.5.0-alpha" "AirPort_RTW89 (Realtek Wi-Fi): v0.7.1-BETA -> v0.8.0-BETA" \
-            "Partition Manager: 1.2 -> 1.3" "PyInstaller (builds the app): $PYI -> $(X pyi)"; do
+            "Partition Manager: $PMV -> $PMN" "PyInstaller (builds the app): $PYI -> $(X pyi)"; do
     grep -qF "! $want" <<<"$o" || { bad "check misses: $want" "$o"; continue; }
 done
 grep -q "NullMoth\|VirtualSMC\|ECEnabler" <<<"$o" && bad "check reports something up to date" "$o" || ok "check finds the 7 updates and only those"
@@ -115,7 +116,7 @@ grep -q "releases/download/v0.8.0-BETA$" "$f" && grep -q "^FILES=\"AirPort_RTW89
     && ! grep -q "0\.7\.1" "$f" && grep -q 'AirPort_RTW89 0.8.0, IOSkywalkFamily' "$f" && bash -n "$f" \
     && ok "fetch-realtek-wifi.sh: tag, file name, SHA-256 (from SHA256SUMS) and messages" || bad "realtek" "$(grep -n 'RTW\|0\.[78]' "$f")"
 f="$W/opencore-kit/partmgr/fetch-partmgr.sh"
-grep -q "^VERSION=1.3$" "$f" && grep -q "^SHA256=$(X pm_sha)$" "$f" && ok "fetch-partmgr.sh: 1.3 and its SHA-256" || bad "partmgr" "$(head -14 "$f")"
+grep -q "^VERSION=$PMN$" "$f" && grep -q "^SHA256=$(X pm_sha)$" "$f" && ok "fetch-partmgr.sh: $PMN and its SHA-256" || bad "partmgr" "$(head -14 "$f")"
 grep -q "^PYINSTALLER=$(X pyi)$" "$W/apps/build-apps.sh" && ok "build-apps.sh: PyInstaller $(X pyi)" || bad "pyinstaller"
 grep -q "^VERSION = \"$NEXT\"" "$W/apps/osxloq-setup/osxloq_setup.py" && grep -q "VER=$NEXT" "$W/ci/test-apps.sh" \
     && ! grep -q "$VER" "$W/apps/osxloq-setup/packaging/README.md" \
