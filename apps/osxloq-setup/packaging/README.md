@@ -64,6 +64,6 @@ download is checked against the SHA-256 GitHub publishes for the release, instal
 --check-updates` does the check in a terminal.
 
 Kexts, the graphics driver (nullarc and NullMoth), the Realtek Wi-Fi driver, the Partition Manager and PyInstaller are
-kept up to date on GitHub: the *Upstream updates* workflow checks them every day, brings in new releases, runs the Linux
+kept up to date on GitHub: the *Upstream updates* workflow checks them every week, brings in new releases, runs the Linux
 and macOS test suites and, when they pass, publishes a new osxLOQ Setup with them (and the post-install bundle for the
 stick). Updating the app is how they reach you; run the OpenCore step again to put the new kexts in your EFI.

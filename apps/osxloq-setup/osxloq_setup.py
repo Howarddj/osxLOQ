@@ -1050,7 +1050,7 @@ class App(tk.Tk):
         self.notes.pack(fill="both", expand=True, pady=(8, 0))
         self.notes.insert("1.0", "Checking…"); self.notes.configure(state="disabled")
         self.wrap_label(card, "Kexts, the graphics driver (nullarc and NullMoth), the Realtek Wi-Fi driver and the "
-                              "Partition Manager are kept up to date on GitHub: a daily workflow brings in their new "
+                              "Partition Manager are kept up to date on GitHub: a weekly workflow brings in their new "
                               "releases, runs osxLOQ's tests and publishes a new osxLOQ Setup with them. Updating the app "
                               "is how they reach you; the OpenCore step then puts the new kexts in your EFI, and the "
                               "post-install bundle for the stick comes with the same release.").pack(anchor="w", fill="x", pady=(8, 0))

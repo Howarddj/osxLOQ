@@ -77,8 +77,9 @@ jobs:
       sha: ${{ needs.update.outputs.sha }}
 
   macos:
-    needs: update
-    if: needs.update.outputs.changed == 'true'
+    # only once the Linux tests pass: a failing update goes to a pull request without spending macOS minutes
+    needs: [update, linux]
+    if: needs.update.outputs.changed == 'true' && needs.linux.result == 'success'
     uses: ./.github/workflows/macos.yml
     with:
       sha: ${{ needs.update.outputs.sha }}

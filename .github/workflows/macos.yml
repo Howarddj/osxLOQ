@@ -26,7 +26,43 @@ defaults:
     shell: bash   # explicit bash = -eo pipefail, so `cmd | tee log` fails when cmd does
 
 jobs:
+  changes:
+    # macOS minutes cost 10x Linux ones: on a push or pull request, run the Mac build only when something it builds or
+    # tests changed. Run by hand, or from upstream-track.yml, it always runs.
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      mac: ${{ steps.filter.outputs.mac }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            mac:
+              - .github/workflows/macos.yml
+              - build-combined.sh
+              - install-combined.sh
+              - uninstall-combined.sh
+              - patches/**
+              - prime-select/**
+              - postinstall/**
+              - tahoe-kit/**
+              - tools/**
+              - opencore-kit/wifi/**
+              - opencore-kit/EFI-additions/**
+              - ci/test-built.sh
+              - ci/test-prime-select.sh
+              - ci/test-postinstall.sh
+              - ci/test-usb-postinstall.sh
+
   build:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result == 'skipped' || needs.changes.outputs.mac == 'true') }}
     runs-on: macos-26
     timeout-minutes: 40
     steps:

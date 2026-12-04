@@ -128,7 +128,7 @@ colour, fonts and GTK or KDE colour theme (`apps/common/systheme.py`).
 
 ## Continuous integration (GitHub's Macs)
 
-`.github/workflows/macos.yml` runs on every push. **macos-26** (Tahoe, Apple silicon) builds everything with Apple's
+`.github/workflows/macos.yml` runs on every push; the Mac build runs only when something it builds or tests changed (macOS minutes cost 10x). **macos-26** (Tahoe, Apple silicon) builds everything with Apple's
 toolchain and runs the checks below (a native Intel Mac is no longer tested, to save Actions minutes). The plugin needs
 a recent macOS 26 SDK: the 26.5 SDK (Xcode 26.6) builds it, the 26.2 SDK (Xcode 26.3) does not, so build on Tahoe with the newest Xcode 26. The checks:
 
@@ -148,7 +148,7 @@ None of this loads a kext or touches a GPU: the hosted Macs have neither a Radeo
 
 ## Upstream updates (`.github/workflows/upstream.yml`)
 
-Every day at 04:41 UTC `tools/upstream.py` looks for new releases of what osxLOQ is built from (`tools/upstream.json`),
+Every Monday at 04:41 UTC `tools/upstream.py` looks for new releases of what osxLOQ is built from (`tools/upstream.json`),
 in two tracks:
 
 - **kit**: the kexts in `opencore-kit/EFI-additions` (Lilu, VirtualSMC, VoodooI2C, VoodooPS2, …; RELEASE zips, the same

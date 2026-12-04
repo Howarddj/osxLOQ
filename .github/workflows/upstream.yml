@@ -1,6 +1,6 @@
 name: Upstream updates
 
-# Every day: is anything osxLOQ is built from newer upstream? (tools/upstream.py, tools/upstream.json)
+# Every Monday: is anything osxLOQ is built from newer upstream? (tools/upstream.py, tools/upstream.json)
 #   kit       the kexts the OpenCore kit ships, the Realtek Wi-Fi driver, the Partition Manager, PyInstaller
 #   graphics  nullarc (Radeon 780M) and NullMoth (RTX 4060), from which build-combined.sh builds the graphics package
 # Each track is brought in on its own branch (auto/upstream-<track>), tested with the Linux and macOS workflows and, when
@@ -14,7 +14,7 @@ name: Upstream updates
 # merge or release by itself.
 on:
   schedule:
-    - cron: "41 4 * * *"      # 04:41 UTC daily
+    - cron: "41 4 * * 1"      # 04:41 UTC on Mondays (weekly, to save Actions minutes)
   workflow_dispatch:
     inputs:
       track:
