@@ -5,7 +5,6 @@ name: macOS build + tests
 # kext imports against the runner's kernel, prime-select / prime-run under /bin/bash 3.2, install-combined.sh --check.
 #   build      macos-26 (Tahoe, the laptop's OS; Apple silicon, so x86_64 code runs under Rosetta and kexts are only
 #              inspected). NullMoth 3.1's plugin needs a recent macOS 26 SDK: the Intel image's Xcode 26.3 (SDK 26.2) fails.
-#   intel      macos-15-intel: the payload built above, on a native x86_64 Mac at the plugin's minimum OS (Sequoia)
 on:
   push:
     branches: [main]
@@ -165,38 +164,3 @@ jobs:
         run: sudo apt-get install -y -qq exfatprogs >/dev/null
       - name: Bundle onto an exFAT stick image (both kits)
         run: sudo ci/test-usb-postinstall.sh . pi/postinstall/dist/osxLOQ-postinstall.tar.gz
-
-  intel:
-    needs: build
-    runs-on: macos-15-intel
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.sha || github.sha }}
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: osxLOQ-payload-${{ inputs.sha || github.sha }}
-
-      - name: Unpack the payload macos-26 built
-        run: |
-          sw_vers; uname -m; /bin/bash --version | head -1
-          shasum -a 256 -c osxLOQ-payload.tar.gz.sha256
-          tar -xzf osxLOQ-payload.tar.gz && tar -xzf ci-inputs.tar.gz
-
-      - name: Build artefacts on native x86_64 (plugin dlopen without Rosetta, kext libraries)
-        if: always()
-        run: ci/test-built.sh . 2>&1 | tee built-intel.log
-
-      - name: prime-select / prime-run
-        if: always()
-        run: sudo -E ci/test-prime-select.sh . 2>&1 | tee prime-select-intel.log
-
-      - name: Upload logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: intel-logs-${{ inputs.sha || github.sha }}
-          path: "*-intel.log"
-          retention-days: 14

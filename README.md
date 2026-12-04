@@ -129,7 +129,7 @@ colour, fonts and GTK or KDE colour theme (`apps/common/systheme.py`).
 ## Continuous integration (GitHub's Macs)
 
 `.github/workflows/macos.yml` runs on every push. **macos-26** (Tahoe, Apple silicon) builds everything with Apple's
-toolchain; **macos-15-intel** (a native x86_64 Mac at the plugin's minimum OS) re-runs the checks on that build. The plugin needs
+toolchain and runs the checks below (a native Intel Mac is no longer tested, to save Actions minutes). The plugin needs
 a recent macOS 26 SDK: the 26.5 SDK (Xcode 26.6) builds it, the 26.2 SDK (Xcode 26.3) does not, so build on Tahoe with the newest Xcode 26. The checks:
 
 - `ci/test-built.sh`: plugin is x86_64, minos 15.0, 0 warnings (NullMoth's ceiling), and `dlopen(RTLD_NOW)` succeeds on that
