@@ -126,6 +126,14 @@ check, `deps.sh` on seven distributions; `ci/test-theme.py`: light/dark/accent/K
 published release tagged `apps-v…`. Needs glibc 2.35 or newer. The window follows the desktop's light/dark mode, accent
 colour, fonts and GTK or KDE colour theme (`apps/common/systheme.py`).
 
+## OpenCore tools installer (`opencore-kit/octools/`)
+
+A standalone installer for the two OpenCore tools, [opencore-partmgr](https://github.com/Howarddj/opencore-partmgr) and
+[opencore-l5p-rgb](https://github.com/Howarddj/opencore-l5p-rgb), for any OpenCore EFI, not only this laptop's. It finds
+the ESP with `EFI/OC/OpenCore.efi`, pulls each tool's latest GitHub release (checked against `SHA256SUMS`), copies the
+files and adds the config.plist entries, after backing up config.plist. Run it again to update.
+Linux: `sudo ./install-octools.sh`. Windows: double-click `Install-OCTools.cmd`. Details are in its README.
+
 ## Continuous integration (GitHub's Macs)
 
 `.github/workflows/macos.yml` runs on every push; the Mac build runs only when something it builds or tests changed (macOS minutes cost 10x). **macos-26** (Tahoe, Apple silicon) builds everything with Apple's
