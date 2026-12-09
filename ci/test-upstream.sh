@@ -33,9 +33,18 @@ kv() { python3 -c "import plistlib,sys; d=plistlib.load(open(sys.argv[1]+'/Conte
 LILU=$(kv Lilu); VI2C=$(kv VoodooI2C)
 
 PMV=$(sed -n 's/^VERSION=//p' "$W/opencore-kit/partmgr/fetch-partmgr.sh"); PMN=$(awk -F. '{print $1"."$2+1}' <<<"$PMV")
-python3 - "$SRV" "$API" "$KD" "$PYI" "$PMN" <<'EOF'
-import hashlib, json, os, plistlib, shutil, sys, zipfile
-srv, api, kd, pyi, pmn = sys.argv[1:]
+python3 - "$SRV" "$API" "$KD" "$PYI" "$PMN" "$W" <<'EOF'
+import hashlib, json, os, plistlib, re, shutil, sys, zipfile
+srv, api, kd, pyi, pmn, w = sys.argv[1:]
+# the versions in use, from the files themselves (an earlier upstream update may have moved them)
+bc = open(os.path.join(w, "build-combined.sh")).read(); fr = open(os.path.join(w, "opencore-kit/wifi/fetch-realtek-wifi.sh")).read()
+na_tag = re.search(r"\bNA_TAG=(\S+?);", bc).group(1); nm_tag = re.search(r"\bNM_TAG=(\S+?);", bc).group(1)
+na_zip = re.search(r"^NA_ZIP=(\S+)", bc, re.M).group(1)
+rtw_tag = re.search(r"AirPort_RTW89/releases/download/(\S+)", fr).group(1); rtw_ver = re.search(r"AirPort_RTW89-(\S+?)\.zip", fr).group(1)
+def up(v):      # one minor up: v0.4.0-alpha -> v0.5.0-alpha, 0.7.1 -> 0.8.0
+    m = re.match(r"(v?)(\d+)\.(\d+)(?:\.\d+)?(.*)$", v); return f"{m.group(1)}{m.group(2)}.{int(m.group(3)) + 1}.0{m.group(4)}"
+na_new, rtw_new, rtw_vnew = up(na_tag), up(rtw_tag), up(rtw_ver)
+na_vnew = na_new.lstrip("v")
 def sha(p): return hashlib.sha256(open(p, "rb").read()).hexdigest()
 def put(path, data):
     p = os.path.join(srv, path); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, "wb").write(data); return p
@@ -71,23 +80,25 @@ for k, repo in (("VirtualSMC", "acidanthera/VirtualSMC"), ("NVMeFix", "acidanthe
                 ("ForgedInvariant", "ChefKissInc/ForgedInvariant"), ("USBToolBox", "USBToolBox/kext"), ("itlwm", "OpenIntelWireless/itlwm")):
     i = plistlib.load(open(os.path.join(kd, k + ".kext/Contents/Info.plist"), "rb"))
     save(f"repos/{repo}/releases", [rel("v" + (i.get("CFBundleShortVersionString") or i.get("CFBundleVersion")), [])])
-# nullarc 0.5.0-alpha (prerelease, no digest), NullMoth unchanged
-put("dl/nullarc-0.5.0-alpha.zip", b"nullarc package 0.5.0"); put("dl/PhxBringup.kext-0.5.0-alpha.zip", b"x")
-save("repos/luuumi-dev/nullarc/releases", [rel("v0.5.0-alpha", [asset("nullarc-0.5.0-alpha.zip", "dl/nullarc-0.5.0-alpha.zip", digest=False),
-                                                                asset("PhxBringup.kext-0.5.0-alpha.zip", "dl/PhxBringup.kext-0.5.0-alpha.zip")], pre=True)])
-save("repos/luuumi-dev/nullarc/commits/v0.5.0-alpha", {"sha": "c" * 40})
-save("repos/nullmoth/nvidia-macos-driver/releases", [rel("v3.1", [])])
-# AirPort_RTW89 0.8.0-BETA with SHA256SUMS; the Partition Manager one minor up; PyInstaller one minor up
-put("dl/AirPort_RTW89-0.8.0.zip", b"rtw89 0.8.0")
-put("dl/SHA256SUMS", f"{sha(os.path.join(srv, 'dl/AirPort_RTW89-0.8.0.zip'))}  AirPort_RTW89-0.8.0.zip\n".encode())
-save("repos/FranciumOS-org/AirPort_RTW89/releases", [rel("v0.8.0-BETA", [asset("AirPort_RTW89-0.8.0.zip", "dl/AirPort_RTW89-0.8.0.zip", digest=False),
+# nullarc one step newer (prerelease, no digest), NullMoth unchanged
+put(f"dl/nullarc-{na_vnew}.zip", b"nullarc package new"); put(f"dl/PhxBringup.kext-{na_vnew}.zip", b"x")
+save("repos/luuumi-dev/nullarc/releases", [rel(na_new, [asset(f"nullarc-{na_vnew}.zip", f"dl/nullarc-{na_vnew}.zip", digest=False),
+                                                       asset(f"PhxBringup.kext-{na_vnew}.zip", f"dl/PhxBringup.kext-{na_vnew}.zip")], pre=True)])
+save(f"repos/luuumi-dev/nullarc/commits/{na_new}", {"sha": "c" * 40})
+save("repos/nullmoth/nvidia-macos-driver/releases", [rel(nm_tag, [])])
+# AirPort_RTW89 one step newer with SHA256SUMS; the Partition Manager one minor up; PyInstaller one minor up
+put(f"dl/AirPort_RTW89-{rtw_vnew}.zip", b"rtw89 new")
+put("dl/SHA256SUMS", f"{sha(os.path.join(srv, f'dl/AirPort_RTW89-{rtw_vnew}.zip'))}  AirPort_RTW89-{rtw_vnew}.zip\n".encode())
+save("repos/FranciumOS-org/AirPort_RTW89/releases", [rel(rtw_new, [asset(f"AirPort_RTW89-{rtw_vnew}.zip", f"dl/AirPort_RTW89-{rtw_vnew}.zip", digest=False),
      {"name": "SHA256SUMS", "browser_download_url": f"{api}/dl/SHA256SUMS", "digest": None}], pre=True)])
 put("dl/PartMgr.efi", f"partmgr {pmn}".encode())
 save("repos/Howarddj/opencore-partmgr/releases", [rel(f"v{pmn}", [asset("PartMgr.efi", "dl/PartMgr.efi")])])
 x, y, z = (int(v) for v in pyi.split("."))
 save("pypi/pyinstaller/json", {"info": {"version": f"{x}.{y + 1}.0"}})
-json.dump({"lilu": nl, "pyi": f"{x}.{y + 1}.0", "nullarc_sha": sha(os.path.join(srv, "dl/nullarc-0.5.0-alpha.zip")),
-           "rtw_sha": sha(os.path.join(srv, "dl/AirPort_RTW89-0.8.0.zip")), "pm_sha": sha(os.path.join(srv, "dl/PartMgr.efi"))},
+json.dump({"lilu": nl, "pyi": f"{x}.{y + 1}.0", "nullarc_sha": sha(os.path.join(srv, f"dl/nullarc-{na_vnew}.zip")),
+           "rtw_sha": sha(os.path.join(srv, f"dl/AirPort_RTW89-{rtw_vnew}.zip")),
+           "na_tag": na_tag, "na_new": na_new, "na_vnew": na_vnew, "na_zip": na_zip, "nm_tag": nm_tag,
+           "rtw_tag": rtw_tag, "rtw_new": rtw_new, "rtw_ver": rtw_ver, "rtw_vnew": rtw_vnew, "pm_sha": sha(os.path.join(srv, "dl/PartMgr.efi"))},
           open(os.path.join(srv, "expect.json"), "w"))
 EOF
 X() { python3 -c "import json,sys; print(json.load(open('$SRV/expect.json'))[sys.argv[1]])" "$1"; }
@@ -97,7 +108,7 @@ echo "== 1. check"
 before=$(snap)
 o=$(cd "$W" && python3 tools/upstream.py check 2>&1)
 for want in "Lilu.kext: $LILU -> $(X lilu)" "VoodooI2C.kext: $VI2C -> 9.9.9" "VoodooI2CHID.kext: $VI2C -> 9.9.9" \
-            "nullarc (Radeon 780M driver): v0.4.0-alpha -> v0.5.0-alpha" "AirPort_RTW89 (Realtek Wi-Fi): v0.7.1-BETA -> v0.8.0-BETA" \
+            "nullarc (Radeon 780M driver): $(X na_tag) -> $(X na_new)" "AirPort_RTW89 (Realtek Wi-Fi): $(X rtw_tag) -> $(X rtw_new)" \
             "Partition Manager: $PMV -> $PMN" "PyInstaller (builds the app): $PYI -> $(X pyi)"; do
     grep -qF "! $want" <<<"$o" || { bad "check misses: $want" "$o"; continue; }
 done
@@ -112,8 +123,8 @@ v=$(python3 -c "import json,sys; d=json.loads(sys.argv[1]); print(d['changed'], 
     && grep -q "Lilu-$(X lilu)-RELEASE.zip (SHA-256 matches the release)" "$T/kit.log" \
     && ok "Lilu (RELEASE zip, verified, not the DEBUG one) and VoodooI2C with its plugins replaced" || bad "kexts" "$(cat "$T/kit.log")"
 f="$W/opencore-kit/wifi/fetch-realtek-wifi.sh"
-grep -q "releases/download/v0.8.0-BETA$" "$f" && grep -q "^FILES=\"AirPort_RTW89-0.8.0.zip $(X rtw_sha) \$RTW/AirPort_RTW89-0.8.0.zip" "$f" \
-    && ! grep -q "0\.7\.1" "$f" && grep -q 'AirPort_RTW89 0.8.0, IOSkywalkFamily' "$f" && bash -n "$f" \
+grep -qF "releases/download/$(X rtw_new)" "$f" && grep -qF "FILES=\"AirPort_RTW89-$(X rtw_vnew).zip $(X rtw_sha) \$RTW/AirPort_RTW89-$(X rtw_vnew).zip" "$f" \
+    && ! grep -qF "$(X rtw_tag)" "$f" && grep -qF "AirPort_RTW89 $(X rtw_vnew), IOSkywalkFamily" "$f" && bash -n "$f" \
     && ok "fetch-realtek-wifi.sh: tag, file name, SHA-256 (from SHA256SUMS) and messages" || bad "realtek" "$(grep -n 'RTW\|0\.[78]' "$f")"
 f="$W/opencore-kit/partmgr/fetch-partmgr.sh"
 grep -q "^VERSION=$PMN$" "$f" && grep -q "^SHA256=$(X pm_sha)$" "$f" && ok "fetch-partmgr.sh: $PMN and its SHA-256" || bad "partmgr" "$(head -14 "$f")"
@@ -121,17 +132,17 @@ grep -q "^PYINSTALLER=$(X pyi)$" "$W/apps/build-apps.sh" && ok "build-apps.sh: P
 grep -q "^VERSION = \"$NEXT\"" "$W/apps/osxloq-setup/osxloq_setup.py" && grep -q "VER=$NEXT" "$W/ci/test-apps.sh" \
     && ! grep -q "$VER" "$W/apps/osxloq-setup/packaging/README.md" \
     && ok "osxLOQ Setup $NEXT in the app, its test and the packaging README" || bad "version bump"
-grep -q "^- \*\*Lilu.kext\*\* $LILU → $(X lilu)" "$T/notes.md" && grep -q "AirPort_RTW89 (Realtek Wi-Fi)\*\* v0.7.1-BETA → v0.8.0-BETA" "$T/notes.md" \
+grep -q "^- \*\*Lilu.kext\*\* $LILU → $(X lilu)" "$T/notes.md" && grep -qF "AirPort_RTW89 (Realtek Wi-Fi)** $(X rtw_tag) → $(X rtw_new)" "$T/notes.md" \
     && ok "release notes list each update" || bad "notes" "$(cat "$T/notes.md")"
-grep -q "NA_TAG=v0.4.0-alpha" "$W/build-combined.sh" && ok "the kit track leaves the graphics driver alone" || bad "kit touched graphics"
+grep -qF "NA_TAG=$(X na_tag);" "$W/build-combined.sh" && ok "the kit track leaves the graphics driver alone" || bad "kit touched graphics"
 
 echo "== 3. apply --track graphics"
 o=$(cd "$W" && python3 tools/upstream.py apply --track graphics 2>"$T/gfx.log"); rc=$?
 b="$W/build-combined.sh"
-[ $rc = 0 ] && grep -q "NA_TAG=v0.5.0-alpha;  NA_COMMIT=cccccccccccccccccccccccccccccccccccccccc" "$b" && grep -q "^NA_ZIP=nullarc-0.5.0-alpha.zip$" "$b" \
-    && grep -q "^NA_ZIP_SHA=$(X nullarc_sha) " "$b" && grep -q 'R="$NA/nullarc-0.5.0-alpha"' "$b" && ! grep -q "nullarc-0.4.0-alpha.zip" "$b" \
-    && grep -q "NM_TAG=v3.1; " "$b" && bash -n "$b" \
-    && ok "build-combined.sh: nullarc v0.5.0-alpha (tag, commit, package, measured SHA-256, folder); NullMoth unchanged" \
+[ $rc = 0 ] && grep -qE "NA_TAG=$(X na_new); +NA_COMMIT=c{40}" "$b" && grep -qx "NA_ZIP=nullarc-$(X na_vnew).zip" "$b" \
+    && grep -q "^NA_ZIP_SHA=$(X nullarc_sha) " "$b" && grep -qF "R=\"\$NA/nullarc-$(X na_vnew)\"" "$b" && ! grep -qF "$(X na_zip)" "$b" \
+    && grep -qF "NM_TAG=$(X nm_tag);" "$b" && bash -n "$b" \
+    && ok "build-combined.sh: nullarc $(X na_tag) -> $(X na_new) (tag, commit, package, measured SHA-256, folder); NullMoth unchanged" \
     || bad "graphics (rc $rc)" "$(cat "$T/gfx.log"; grep -n 'NA_\|nullarc-0' "$b")"
 grep -q '"version": "'"$(awk -F. '{print $1"."$2"."$3+1}' <<<"$NEXT")"'"' <<<"$o" && ok "a second release bumps the version again" || bad "graphics version" "$o"
 
