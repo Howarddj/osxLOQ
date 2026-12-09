@@ -7,8 +7,8 @@
 # An already-downloaded file is reused when its SHA-256 matches. Nothing outside partmgr/ is touched.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-VERSION=1.4
-SHA256=5450ee8744ad44d693e84c1c4980230bb8104ffa5c7cca66d84e4044c4bc3845
+VERSION=1.5
+SHA256=96827f8160d4e075643898a55b02dcee8c1aa6dee6c392c8b369a5976e567f79
 URL=https://github.com/Howarddj/opencore-partmgr/releases/download/v$VERSION/PartMgr.efi
 OUT=$HERE/PartMgr.efi
 
