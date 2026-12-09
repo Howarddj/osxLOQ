@@ -24,7 +24,7 @@
      "asset": "^nullmoth-nvidia-.*\\.tar\\.gz$"}
   ],
   "realtek": {"name": "AirPort_RTW89 (Realtek Wi-Fi)", "repo": "FranciumOS-org/AirPort_RTW89", "prerelease": true,
-              "file": "opencore-kit/wifi/fetch-realtek-wifi.sh", "asset": "^AirPort_RTW89-.*\\.zip$"},
+              "file": "opencore-kit/wifi/fetch-realtek-wifi.sh", "asset": "^AirPort_RTW89-[0-9][0-9.]*\\.zip$"},
   "partmgr": {"name": "Partition Manager", "repo": "Howarddj/opencore-partmgr", "file": "opencore-kit/partmgr/fetch-partmgr.sh",
               "asset": "PartMgr.efi"},
   "pyinstaller": {"name": "PyInstaller (builds the app)", "file": "apps/build-apps.sh", "var": "PYINSTALLER"}
