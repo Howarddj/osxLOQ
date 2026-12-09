@@ -89,7 +89,8 @@ save("repos/nullmoth/nvidia-macos-driver/releases", [rel(nm_tag, [])])
 # AirPort_RTW89 one step newer with SHA256SUMS; the Partition Manager one minor up; PyInstaller one minor up
 put(f"dl/AirPort_RTW89-{rtw_vnew}.zip", b"rtw89 new")
 put("dl/SHA256SUMS", f"{sha(os.path.join(srv, f'dl/AirPort_RTW89-{rtw_vnew}.zip'))}  AirPort_RTW89-{rtw_vnew}.zip\n".encode())
-save("repos/FranciumOS-org/AirPort_RTW89/releases", [rel(rtw_new, [asset(f"AirPort_RTW89-{rtw_vnew}.zip", f"dl/AirPort_RTW89-{rtw_vnew}.zip", digest=False),
+save("repos/FranciumOS-org/AirPort_RTW89/releases", [rel(rtw_new, [asset(f"AirPort_RTW89-{rtw_vnew}-tools.zip", f"dl/AirPort_RTW89-{rtw_vnew}.zip", digest=False),  # the real release also ships a tools bundle
+     asset(f"AirPort_RTW89-{rtw_vnew}.zip", f"dl/AirPort_RTW89-{rtw_vnew}.zip", digest=False),
      {"name": "SHA256SUMS", "browser_download_url": f"{api}/dl/SHA256SUMS", "digest": None}], pre=True)])
 put("dl/PartMgr.efi", f"partmgr {pmn}".encode())
 save("repos/Howarddj/opencore-partmgr/releases", [rel(f"v{pmn}", [asset("PartMgr.efi", "dl/PartMgr.efi")])])
