@@ -28,7 +28,7 @@ import updates  # noqa: E402
 from tkinter import ttk, filedialog, messagebox
 
 APP = "osxLOQ Setup"
-VERSION = "2.7.1"
+VERSION = "2.7.2"
 MIN_SIZE = 28_000_000_000
 # tool -> what it is for (package names per distribution come from deps.sh)
 TOOLS = [("python3", "config.plist, Apple's catalog"), ("iasl", "compiling the SSDTs"), ("lspci", "hardware check"),
