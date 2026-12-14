@@ -7,7 +7,7 @@
 #                                       skip the compiles and assemble the payload from prebuilt parts (used by the tests)
 #
 # What it does
-#   1. fetch, by commit and SHA-256: NullMoth v3.1 source + nullmoth-nvidia-3.3.tar.gz, nullarc v0.4.0-alpha source +
+#   1. fetch, by commit and SHA-256: NullMoth v3.1 source + nullmoth-nvidia-3.4.1.tar.gz, nullarc v0.4.0-alpha source +
 #      nullarc-0.4.0-alpha.zip, acidanthera/MacKernelSDK, KhronosGroup/Vulkan-Headers
 #   2. apply patches/ (git apply --check first) and run NullMoth's host tests with the new rules
 #   3. build PhxAccel.kext from the patched nullarc source (its own src/phxaccel/build.sh)
@@ -23,9 +23,9 @@ WORK=${WORK:-$HERE/work}
 PAY=${PAY:-$HERE/payload}
 
 NM_REPO=https://github.com/nullmoth/nvidia-macos-driver.git
-NM_TAG=v3.3;          NM_COMMIT=8e5351e1367fa00663312415f3a371cf7aebfa05
-NM_PKG=nullmoth-nvidia-3.3.tar.gz
-NM_PKG_SHA=f974ad6260532405b7e941e1f291ff84fe2d55914edfddaf60c825b6a3221bca
+NM_TAG=v3.4.1;          NM_COMMIT=f2ca179bedcfb96eeff35aec2947648a434850c2
+NM_PKG=nullmoth-nvidia-3.4.1.tar.gz
+NM_PKG_SHA=10919508bb2e3927e638f90b7b9e95af4aff96107fbd0821dea4c68866d55e2e
 NA_REPO=https://github.com/luuumi-dev/nullarc.git
 NA_TAG=v0.4.0-alpha;  NA_COMMIT=9dd76b604fca5e0125bd3caa5723df0f611ff27f
 NA_ZIP=nullarc-0.4.0-alpha.zip
