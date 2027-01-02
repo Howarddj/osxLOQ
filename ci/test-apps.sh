@@ -7,7 +7,7 @@
 #  - deps.sh: the package manager and package names for Arch, CachyOS, Debian, Ubuntu, Pop!_OS, Fedora, openSUSE;
 #    the copies in opencore-kit/ and tahoe-kit/ are identical
 set -uo pipefail
-R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.9.2
+R=$(cd "${1:-.}" && pwd); D=$R/apps/dist; N=osxloq-setup; VER=2.9.3
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 FAILS=0; NN=0
 ok()  { NN=$((NN+1)); printf 'ok    %s\n' "$1"; return 0; }
@@ -21,6 +21,8 @@ echo "== $N"
 B="$T/$N/$N"
 miss=""; for f in "$N" install.sh icon.png README.md "$N.desktop"; do [ -e "$T/$N/$f" ] || miss="$miss $f"; done
 [ -z "$miss" ] && ok "zip has the app, install.sh, icon, README, .desktop" || bad "zip lacks:$miss"
+IH="$T/home"; mkdir -p "$IH"; HOME="$IH" bash "$T/$N/install.sh" >/dev/null 2>&1
+[ -f "$IH/.local/share/icons/hicolor/256x256/apps/$N.png" ] && grep -qx "Icon=$IH/.local/share/icons/hicolor/256x256/apps/$N.png" "$IH/.local/share/applications/$N.desktop" && ok "install.sh: icon installed and the menu entry points at it by full path" || bad "install.sh icon"
 v=$("$B" --version 2>&1 | head -1); [ "$v" = "$VER" ] && ok "--version: $v" || bad "--version" "got '$v', want '$VER'"
 o=$(PATH="$T/shim:$PATH" LD_LIBRARY_PATH=/opt/steam/runtime/lib "$B" --check-python 2>&1); rc=$?
 { [ $rc = 0 ] && grep -q "python3 OK" <<<"$o" && grep -q "child LD_LIBRARY_PATH=''" <<<"$o"; } \
