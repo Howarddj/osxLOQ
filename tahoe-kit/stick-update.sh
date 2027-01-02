@@ -37,15 +37,33 @@ MOUNTED=(); TMPS=()
 cleanup() { sync; for m in ${MOUNTED[@]+"${MOUNTED[@]}"}; do umount "$m" 2>/dev/null || true; rmdir "$m" 2>/dev/null || true; done
           for t in ${TMPS[@]+"${TMPS[@]}"}; do rm -rf "$t"; done; }
 trap cleanup EXIT
+is_rw() { findmnt -nro OPTIONS "$1" | head -1 | grep -qE '(^|,)rw(,|$)'; }
 mount_part() {   # mount_part DEV -> prints the mount point (an existing one is reused)
     local d=$1 mp opts="ro"; [ "$MODE" = update ] && opts="rw"
     mp=$(findmnt -nro TARGET "$d" 2>/dev/null | head -1 || true)
     if [ -n "$mp" ]; then
-        if [ "$MODE" = update ] && ! findmnt -nro OPTIONS "$d" | head -1 | grep -qE '(^|,)rw(,|$)'; then die "$d is mounted read-only at $mp"; fi
-        echo "$mp"; return
+        if [ "$MODE" = update ] && ! is_rw "$d"; then
+            # the desktop mounted it read-only (or the kernel did after an error): make it writable
+            [ "$(id -u)" = 0 ] || die "$d is mounted read-only at $mp: run with sudo"
+            mount -o remount,rw "$d" 2>/dev/null || true
+            if ! is_rw "$d"; then
+                echo "  $d was mounted read-only: unmounting it to mount it writable" >&2
+                umount "$d" 2>/dev/null || die "$d is mounted read-only at $mp and could not be unmounted (something is using it)"
+                mp=""
+            fi
+        fi
+        [ -z "$mp" ] || { echo "$mp"; return; }
     fi
     [ "$(id -u)" = 0 ] || die "$d is not mounted: run with sudo (or mount the stick first)"
-    mp=$(mktemp -d); mount -o "$opts" "$d" "$mp" || die "could not mount $d"; MOUNTED+=("$mp"); echo "$mp"
+    mp=$(mktemp -d)
+    if ! mount -o "$opts" "$d" "$mp" 2>/dev/null; then
+        # a stick that was pulled out without unmounting is marked dirty: repair a FAT one, then try again
+        if [ "$opts" = rw ] && [ "$(lsblk -ndo FSTYPE "$d")" = vfat ] && command -v fsck.fat >/dev/null; then
+            echo "  repairing the FAT file system on $d" >&2; fsck.fat -a "$d" >&2 || true
+        fi
+        mount -o "$opts" "$d" "$mp" || { rmdir "$mp" 2>/dev/null; die "could not mount $d ($opts)"; }
+    fi
+    MOUNTED+=("$mp"); echo "$mp"
 }
 if [ -d "$SRC" ]; then
     MP=$SRC; [ "$MODE" = update ] && { [ -w "$MP" ] || die "$MP is not writable (run with sudo)"; }
