@@ -12,6 +12,8 @@ Installer USB (the Tahoe kit, tahoe-kit/, bundled):
   6. USB stick     — 32 GB or bigger, never an internal or system disk
   7. Build         — typed ERASE, then make-tahoe-usb.sh; optionally with the osxLOQ Post-Install app on the stick
 Restore EFI backup — puts a backup made by step 3 back.
+Update built stick — checks a stick built earlier against this version's files (kexts, Wi-Fi kexts, Partition Manager, OpenCore
+  settings for a stick, the osxLOQ post-install folder) and updates what is older, without erasing it: stick-update.sh.
 Updates — a newer osxLOQ Setup, checked when the app starts and on request (updates.py). Kexts, the graphics driver
   and the other components it is built from are brought up to date by a GitHub workflow (.github/workflows/upstream.yml),
   which tests them and publishes a new release; this check is how they reach you.
@@ -28,7 +30,7 @@ import updates  # noqa: E402
 from tkinter import ttk, filedialog, messagebox
 
 APP = "osxLOQ Setup"
-VERSION = "2.8.4"
+VERSION = "2.9.0"
 MIN_SIZE = 28_000_000_000
 # tool -> what it is for (package names per distribution come from deps.sh)
 TOOLS = [("python3", "config.plist, Apple's catalog"), ("iasl", "compiling the SSDTs"), ("lspci", "hardware check"),
@@ -343,6 +345,9 @@ class App(tk.Tk):
         b = tk.Label(side, text="    Restore EFI backup", bg=c["side"], fg=c["sidefg"], anchor="w", font=self.f["side"],
                      padx=18, pady=8, cursor="hand2")
         b.pack(fill="x", pady=(12, 0)); b.bind("<Button-1>", lambda e: self.show("restore")); self.nav["restore"] = b
+        b = tk.Label(side, text="    Update built stick", bg=c["side"], fg=c["sidefg"], anchor="w", font=self.f["side"],
+                     padx=18, pady=8, cursor="hand2")
+        b.pack(fill="x"); b.bind("<Button-1>", lambda e: self.show("stickupd")); self.nav["stickupd"] = b
         b = tk.Label(side, text="    Updates", bg=c["side"], fg=c["sidefg"], anchor="w", font=self.f["side"],
                      padx=18, pady=8, cursor="hand2")
         b.pack(fill="x"); b.bind("<Button-1>", lambda e: self.show("updates")); self.nav["updates"] = b
@@ -366,7 +371,7 @@ class App(tk.Tk):
         for tag, col in (("ok", c["logok"]), ("warn", c["logwarn"]), ("bad", c["logbad"]), ("cmd", c["logcmd"])):
             self.log.tag_configure(tag, foreground=col)
         self.pages = {}
-        for key in [k for k, _, _ in STEPS] + ["restore", "updates"]:
+        for key in [k for k, _, _ in STEPS] + ["restore", "stickupd", "updates"]:
             f = ttk.Frame(self.host); getattr(self, f"_page_{key}")(f); self.pages[key] = f
         self.show("system")
 
@@ -408,7 +413,8 @@ class App(tk.Tk):
         for k, b in self.nav.items():
             b.configure(bg=self.c["sel"] if k == key else self.c["side"], fg=self.c["selfg"] if k == key else self.c["sidefg"])
         {"acpi": self.refresh_acpi, "restore": self.refresh_backups, "stickefi": self.refresh_stick_efi,
-         "usb": self.refresh_disks, "build": self.refresh_summary, "updates": self.show_updates}.get(key, lambda: None)()
+         "usb": self.refresh_disks, "build": self.refresh_summary, "updates": self.show_updates,
+         "stickupd": self.refresh_upd_disks}.get(key, lambda: None)()
 
     def mark(self, key, ok):
         i = [k for k, _, _ in STEPS].index(key) + 1
@@ -920,6 +926,8 @@ class App(tk.Tk):
 
     def on_line(self, line):
         """Map make-tahoe-usb.sh's output to stages and the progress bar; True when the line was a progress line."""
+        if line.startswith("STICKJSON "):           # stick-update.sh --json: read by show_stick_result, not shown
+            return True
         if not getattr(self, "building", False):
             return False
         s = line.strip()
@@ -990,6 +998,113 @@ class App(tk.Tk):
         t.insert("1.0", open(p).read() if os.path.exists(p) else "INSTALL-FROM-RECOVERY.txt not found")
         t.configure(state="disabled")
         self.steps_win = w
+
+    # ================================================================= update a built stick
+    def _page_stickupd(self, f):
+        self.header(f, "Update built stick", "Compares a stick you built earlier with this version's files (kexts, Realtek Wi-Fi kexts, "
+                    "Partition Manager, the osxLOQ post-install folder) and brings what is older up to date. Nothing is erased: "
+                    "the installer and Apple's recovery stay, and what gets replaced is saved on the stick first.")
+        card = self.card(f)
+        self.upd_tree = self.tree(card, [("dev", "Device", 110, False), ("model", "Model", 230, True), ("size", "Size", 90, False),
+                                         ("tran", "Bus", 60, False), ("note", "", 190, False)], 4)
+        self.upd_tree.pack(fill="x")
+        self.upd_tree.bind("<<TreeviewSelect>>", self.pick_upd_disk)
+        pr = ttk.Frame(card, style="Panel.TFrame"); pr.pack(fill="x", pady=(10, 0))
+        ttk.Label(pr, text="osxLOQ post-install", style="Panel.TLabel").pack(side="left")
+        ttk.Entry(pr, textvariable=self.pi_var).pack(side="left", fill="x", expand=True, padx=8)
+        ttk.Button(pr, text="Choose…", command=self.choose_postinstall).pack(side="left")
+        ttk.Button(pr, text="Get from GitHub", command=self.get_postinstall).pack(side="left", padx=(6, 0))
+        row = ttk.Frame(card, style="Panel.TFrame"); row.pack(fill="x", pady=(10, 0))
+        ttk.Button(row, text="Refresh", command=self.refresh_upd_disks).pack(side="left")
+        self.btn_upd_check = ttk.Button(row, text="Check stick", command=self.check_stick); self.btn_upd_check.pack(side="left", padx=8)
+        self.btn_upd_go = ttk.Button(row, text="Update stick", style="Accent.TButton", command=self.update_stick)
+        self.btn_upd_go.pack(side="left"); self.btn_upd_go.state(["disabled"])
+        self.upd_msg = ttk.Label(row, text="", style="Mute.TLabel"); self.upd_msg.pack(side="left", padx=12)
+        res = self.card(f, fill="both", expand=True, pady=(10, 0))
+        self.upd_res = self.tree(res, [("st", "", 40, False), ("group", "Part", 100, False), ("name", "Item", 170, False),
+                                       ("stick", "On the stick", 170, False), ("build", "This build", 150, False),
+                                       ("note", "", 330, True)], 10)
+        self.upd_res.pack(fill="both", expand=True)
+        self.upd_items = []; self.upd_dev = ""
+
+    def refresh_upd_disks(self):
+        t = self.upd_tree; t.delete(*t.get_children())
+        self.disks = {d["path"]: d for d in list_disks()}
+        for d in self.disks.values():
+            t.insert("", "end", iid=d["path"], values=(d["path"], d["model"], f"{d['size']/1e9:.1f} GB", d["tran"],
+                                                       d["reason"] or ("mounted: " + ", ".join(d["mounts"]) if d["mounts"] else "ready")),
+                     tags=("dim" if d["reason"] else "ok",))
+        if self.upd_dev in self.disks and not self.disks[self.upd_dev]["reason"]:
+            t.selection_set(self.upd_dev)
+        else:
+            self.upd_dev = ""
+        self.upd_msg.configure(text="Select the stick, then press Check stick." if not self.upd_dev else "")
+
+    def pick_upd_disk(self, _=None):
+        sel = self.upd_tree.selection()
+        if not sel:
+            return
+        d = self.disks.get(sel[0])
+        if d and d["reason"]:
+            self.upd_tree.selection_remove(sel[0]); self.upd_msg.configure(text=f"{d['path']} can't be used: {d['reason']}."); return
+        self.upd_dev = sel[0]; self.upd_items = []
+        self.upd_res.delete(*self.upd_res.get_children()); self.btn_upd_go.state(["disabled"])
+        self.upd_msg.configure(text=f"Selected {sel[0]}. Press Check stick.")
+
+    def stick_cmd(self, mode, root):
+        cmd = ["bash", os.path.join(self.tkit, "stick-update.sh"), mode, self.upd_dev, "--kit", self.ockit, "--json"]
+        pi = self.pi_var.get().strip()
+        if pi and os.path.isfile(pi):
+            cmd += ["--postinstall", pi]
+        return as_root(cmd) if root else cmd
+
+    def check_stick(self, root=None):
+        if not self.upd_dev:
+            messagebox.showinfo(APP, "Select the stick first (the one built earlier)."); return
+        d = self.disks.get(self.upd_dev) or {}
+        if root is None:
+            root = not d.get("mounts")           # partitions the desktop already mounted can be read without a password
+        def done():
+            if self.last_rc != 0 and not root and any("run with sudo" in l or "not mounted" in l for l in self.capture):
+                self.after(50, lambda: self.check_stick(True)); return
+            self.show_stick_result()
+        self.run_steps("Checking the stick", [self.stick_cmd("check", root)], done=done)
+
+    def show_stick_result(self, updated=False):
+        line = next((l for l in reversed(self.capture) if l.startswith("STICKJSON ")), "")
+        try:
+            items = json.loads(line[len("STICKJSON "):])
+        except ValueError:
+            items = []
+        self.upd_items = items
+        t = self.upd_res; t.delete(*t.get_children())
+        look = {"ok": ("✓", "ok"), "newer": ("✓", "ok"), "old": ("!", "warn"), "missing": ("!", "warn"), "bad": ("✗", "bad"), "skip": ("·", "dim")}
+        for i in items:
+            mark, tag = look.get(i["status"], ("?", ""))
+            build = i["build"] if i["status"] in ("old", "missing") else ""
+            t.insert("", "end", values=(mark, i["group"], i["name"], i["stick"], ("→ " + build) if build else "", i["note"]), tags=(tag,))
+        todo = [i for i in items if i["status"] in ("old", "missing") or (i["status"] == "bad" and i["kind"])]
+        if not items:
+            last = next((l.strip() for l in reversed(self.capture) if l.strip().startswith("✗")), "")
+            self.upd_msg.configure(text=last or "Could not check the stick: see Output.", foreground=self.c["bad"])
+        elif todo:
+            self.upd_msg.configure(text=f"{len(todo)} item(s) can be updated.", foreground=self.c["warn"])
+        else:
+            self.upd_msg.configure(text="✓ The stick is up to date.", foreground=self.c["ok"])
+        self.btn_upd_go.state(["!disabled"] if todo else ["disabled"])
+
+    def update_stick(self):
+        todo = [i for i in self.upd_items if i["status"] in ("old", "missing") or (i["status"] == "bad" and i["kind"])]
+        if not self.upd_dev or not todo:
+            return
+        d = self.disks.get(self.upd_dev, {})
+        names = "\n".join("   " + i["name"] + (f": {i['stick']} → {i['build']}" if i["build"] else "") for i in todo[:14])
+        if not messagebox.askyesno(APP, f"Update {self.upd_dev} ({d.get('model', '')})?\n\n{names}\n\nWhat gets replaced is saved on the stick "
+                                   "first (EFI/osxloq-update-backup-*.tar.gz). Nothing is erased; the installer stays."):
+            return
+        def done():
+            self.show_stick_result(updated=True)
+        self.run_steps("Updating the stick", [self.stick_cmd("update", True)], done=done)
 
     # ================================================================= restore
     def _page_restore(self, f):

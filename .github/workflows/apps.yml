@@ -6,9 +6,9 @@ name: Linux apps
 on:
   push:
     branches: [main]
-    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', 'ci/test-updates.sh', 'ci/test-upstream.sh', 'ci/fake-github.py', 'tools/upstream.py', 'tools/upstream.json', '.github/workflows/apps.yml']
+    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', 'ci/test-updates.sh', 'ci/test-upstream.sh', 'ci/test-stick-update.sh', 'ci/fake-github.py', 'tools/upstream.py', 'tools/upstream.json', '.github/workflows/apps.yml']
   pull_request:
-    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', 'ci/test-updates.sh', 'ci/test-upstream.sh', 'ci/fake-github.py', 'tools/upstream.py', 'tools/upstream.json', '.github/workflows/apps.yml']
+    paths: ['apps/**', 'opencore-kit/**', 'tahoe-kit/**', 'ci/test-apps.sh', 'ci/test-theme.py', 'ci/test-root.sh', 'ci/test-updates.sh', 'ci/test-upstream.sh', 'ci/test-stick-update.sh', 'ci/fake-github.py', 'tools/upstream.py', 'tools/upstream.json', '.github/workflows/apps.yml']
   release:
     types: [published]
   workflow_dispatch:
@@ -59,6 +59,9 @@ jobs:
 
       - name: The app's own updates, against a stand-in for GitHub
         run: SHOT=apps/dist/screens/updates.png ci/test-updates.sh . 2>&1 | tee test-updates.log
+
+      - name: Update a built stick (stick-update.sh) on a fake stick, and the app page
+        run: ci/test-stick-update.sh . 2>&1 | tee test-stick-update.log
 
       - name: Upstream updater (tools/upstream.py) on a scratch copy
         run: ci/test-upstream.sh . 2>&1 | tee test-upstream.log

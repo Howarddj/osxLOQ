@@ -82,6 +82,31 @@ sudo ./fix-stick.sh /dev/sdX
 
 or use *Fix stick's OpenCore* on osxLOQ Setup's USB stick page. Pressing Space in the picker also shows hidden entries.
 
+## Keeping a built stick up to date
+
+A new osxLOQ Setup brings newer kexts, Partition Manager and post-install bundle. Rather than erase and rebuild (20 GB of
+downloads), check the stick against this build and update only what is older, without erasing anything:
+
+```sh
+./stick-update.sh check  /dev/sdX [--postinstall osxLOQ-postinstall.tar.gz]   # what is out of date
+sudo ./stick-update.sh update /dev/sdX [--postinstall osxLOQ-postinstall.tar.gz]
+```
+
+or use *Update built stick* in osxLOQ Setup's sidebar (Check stick, then Update stick). It compares, by version or content:
+
+- **Kexts**: every kext this build ships (and the Realtek Wi-Fi kexts) that the stick has or its `config.plist` enables.
+  Older or missing ones are replaced; a newer one on the stick is left alone.
+- **Tools**: `OC/Tools/PartMgr.efi`.
+- **Stick setup**: what `usb_config.py` makes true for a stick (recovery listed without Space, HFS+ driver,
+  `LauncherOption` `Disabled`, the picker name). Apple's recovery image is only checked; to refresh it, build again.
+- **Post-install**: the `osxLOQ` folder on the TAHOE partition against the bundle you give (*Get from GitHub* fetches
+  the newest release's); replaced when its files differ or no longer match their `SHA256SUMS`.
+
+Before changing anything it saves the replaced kexts, `PartMgr.efi` and `config.plist` in
+`EFI/osxloq-update-backup-<time>.tar.gz` on the stick (the last three are kept; restore with
+`tar -xzf FILE -C <stick>/EFI`). Your laptop's EFI and the installer on the stick are not touched. Your laptop's own
+settings in the stick's `config.plist` are not re-applied: to pick up changes there, build the stick again.
+
 ## Booting the stick removes your OpenCore boot option
 
 If your EFI's config has `Misc → Boot → LauncherOption` set to `Full` or `Short`, OpenCore registers itself as the
