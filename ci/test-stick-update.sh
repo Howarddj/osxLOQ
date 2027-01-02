@@ -130,6 +130,48 @@ echo "$o" | sed 's/^/      /'
 [ "$(cat "$S/oc/EFI/OC/Drivers/OpenHfsPlus.efi")" = "HFS from the release" ] && ok "the HFS+ driver came from the OpenCore release" || bad "HFS+ driver source"
 "${W[@]}" check /nonexistent >/dev/null 2>&1; [ $? != 0 ] && ok "a wrong path fails" || bad "wrong path"
 
+# ---- 4b. a stick given as a device: mounts left read-only by the desktop or a leftover are handled (fake mount tools) ------
+FB="$T/fb"; mkdir -p "$FB"; ST="$T/mnt.state"; IMG="$T/devimg"; ULOG="$T/umount.log"
+cat > "$FB/id" <<'E'
+#!/bin/bash
+[ "${1:-}" = -u ] && echo 0 || /usr/bin/id "$@"
+E
+cat > "$FB/lsblk" <<'E'
+#!/bin/bash
+case "$*" in *FSTYPE*) echo vfat;; *NAME,LABEL*) echo "/dev/fake1 OPENCORE";; *) exit 1;; esac
+E
+cat > "$FB/findmnt" <<'E'
+#!/bin/bash
+# findmnt -nro TARGET -S DEV | findmnt -nro OPTIONS -M MP  (state lines: dev target opts)
+case "$*" in
+  *"-S "*) awk -v d="${@: -1}" '$1 == d {print $2}' "$FAKE_STATE";;
+  *"-M "*) awk -v m="${@: -1}" '$2 == m {print $3; exit}' "$FAKE_STATE";;
+esac; exit 0
+E
+cat > "$FB/mount" <<'E'
+#!/bin/bash
+case "$*" in *remount*) exit 32;; esac       # cannot remount: the kernel refuses
+o=$2; d=$3; mp=$4
+cp -a "$FAKE_IMG/." "$mp/"; echo "$d $mp $o" >> "$FAKE_STATE"
+E
+cat > "$FB/umount" <<'E'
+#!/bin/bash
+mp=$1; o=$(awk -v m="$mp" '$2 == m {print $3; exit}' "$FAKE_STATE"); [ -n "$o" ] || exit 1
+[ "$o" = rw ] && cp -a "$mp/." "$FAKE_IMG/"
+grep -v " $mp " "$FAKE_STATE" > "$FAKE_STATE.n"; mv "$FAKE_STATE.n" "$FAKE_STATE"; echo "$mp" >> "$FAKE_ULOG"
+E
+chmod +x "$FB"/*
+export FAKE_STATE="$ST" FAKE_IMG="$IMG" FAKE_ULOG="$ULOG"
+mkstick "$S"; rm -rf "$IMG"; cp -a "$S/oc" "$IMG"; rm -rf "$T/leak" "$T/desk"; cp -a "$S/oc" "$T/leak"; cp -a "$S/oc" "$T/desk"
+printf '/dev/fake1 %s ro\n/dev/fake1 %s ro\n' "$T/leak" "$T/desk" > "$ST"; : > "$ULOG"
+o=$(PATH="$FB:$PATH" bash "$K/stick-update.sh" check /dev/loop0 --kit "$KIT" 2>&1); rc=$?
+[ $rc = 0 ] && grep -q "can be updated" <<<"$o" && ok "device check: reads a read-only mount without touching it" || bad "device check" "$o"
+[ "$(wc -l < "$ST")" = 2 ] && ok "device check: leaves no mount of its own behind" || bad "check leaked a mount" "$(cat "$ST")"
+o=$(OC_RELEASE_ZIP="$T/OpenCore-1.0.9-RELEASE.zip" PATH="$FB:$PATH" bash "$K/stick-update.sh" update /dev/loop0 --kit "$KIT" 2>&1); rc=$?
+[ $rc = 0 ] && ok "device update: a stick mounted read-only is remounted writable and updated" || bad "device update" "$o"
+[ "$(python3 -c "import plistlib;print(plistlib.load(open('$IMG/EFI/OC/Kexts/Lilu.kext/Contents/Info.plist','rb'))['CFBundleShortVersionString'])")" = 1.7.3 ] && ok "device update: the change reached the stick" || bad "kext not updated on the device"
+[ ! -s "$ST" ] && ok "device update: every mount it made is unmounted again (and the old read-only ones are gone)" || bad "mounts left" "$(cat "$ST")"
+
 # ---- 5. the app's "Update built stick" page (Xvfb), driving the same wrapper --------------------------------------
 if command -v xvfb-run >/dev/null; then
     mkdir -p "$T/kits" "$T/bin"; ln -s "$KIT" "$T/kits/opencore"; ln -s "$K" "$T/kits/tahoe"

@@ -37,25 +37,27 @@ MOUNTED=(); TMPS=()
 cleanup() { sync; for m in ${MOUNTED[@]+"${MOUNTED[@]}"}; do umount "$m" 2>/dev/null || true; rmdir "$m" 2>/dev/null || true; done
           for t in ${TMPS[@]+"${TMPS[@]}"}; do rm -rf "$t"; done; }
 trap cleanup EXIT
-is_rw() { findmnt -nro OPTIONS "$1" | head -1 | grep -qE '(^|,)rw(,|$)'; }
-mount_part() {   # mount_part DEV -> prints the mount point (an existing one is reused)
-    local d=$1 mp opts="ro"; [ "$MODE" = update ] && opts="rw"
-    mp=$(findmnt -nro TARGET "$d" 2>/dev/null | head -1 || true)
-    if [ -n "$mp" ]; then
-        if [ "$MODE" = update ] && ! is_rw "$d"; then
-            # the desktop mounted it read-only (or the kernel did after an error): make it writable
-            [ "$(id -u)" = 0 ] || die "$d is mounted read-only at $mp: run with sudo"
-            mount -o remount,rw "$d" 2>/dev/null || true
-            if ! is_rw "$d"; then
-                echo "  $d was mounted read-only: unmounting it to mount it writable" >&2
-                umount "$d" 2>/dev/null || die "$d is mounted read-only at $mp and could not be unmounted (something is using it)"
-                mp=""
-            fi
-        fi
-        [ -z "$mp" ] || { echo "$mp"; return; }
+is_rw() { findmnt -nro OPTIONS -M "$1" | head -1 | grep -qE '(^|,)rw(,|$)'; }
+# mount_part DEV: sets MP_OUT to where DEV is mounted. Not run in a $(...) subshell, so MOUNTED keeps what we mounted.
+mount_part() {
+    local d=$1 t rwm="" first="" opts="ro"; [ "$MODE" = update ] && opts="rw"
+    while IFS= read -r t; do
+        [ -n "$t" ] || continue; [ -n "$first" ] || first=$t
+        [ -n "$rwm" ] || ! is_rw "$t" || rwm=$t
+    done < <(findmnt -nro TARGET -S "$d" 2>/dev/null || true)
+    if [ -n "$first" ]; then
+        if [ "$MODE" != update ]; then MP_OUT=$first; return; fi
+        if [ -n "$rwm" ]; then MP_OUT=$rwm; return; fi
+        # only read-only mounts (the desktop's, or a leftover): make the partition writable
+        [ "$(id -u)" = 0 ] || die "$d is mounted read-only at $first: run with sudo"
+        mount -o remount,rw "$d" 2>/dev/null || true
+        while IFS= read -r t; do [ -n "$t" ] || continue; ! is_rw "$t" || { MP_OUT=$t; return; }; done < <(findmnt -nro TARGET -S "$d" 2>/dev/null || true)
+        echo "  $d was mounted read-only: unmounting it to mount it writable" >&2
+        while IFS= read -r t; do [ -z "$t" ] || umount "$t" 2>/dev/null || die "$d is mounted read-only at $t and could not be unmounted (something is using it)"; done \
+            < <(findmnt -nro TARGET -S "$d" 2>/dev/null | tac || true)
     fi
     [ "$(id -u)" = 0 ] || die "$d is not mounted: run with sudo (or mount the stick first)"
-    mp=$(mktemp -d)
+    local mp; mp=$(mktemp -d)
     if ! mount -o "$opts" "$d" "$mp" 2>/dev/null; then
         # a stick that was pulled out without unmounting is marked dirty: repair a FAT one, then try again
         if [ "$opts" = rw ] && [ "$(lsblk -ndo FSTYPE "$d")" = vfat ] && command -v fsck.fat >/dev/null; then
@@ -63,7 +65,7 @@ mount_part() {   # mount_part DEV -> prints the mount point (an existing one is 
         fi
         mount -o "$opts" "$d" "$mp" || { rmdir "$mp" 2>/dev/null; die "could not mount $d ($opts)"; }
     fi
-    MOUNTED+=("$mp"); echo "$mp"
+    MOUNTED+=("$mp"); MP_OUT=$mp
 }
 if [ -d "$SRC" ]; then
     MP=$SRC; [ "$MODE" = update ] && { [ -w "$MP" ] || die "$MP is not writable (run with sudo)"; }
@@ -71,9 +73,9 @@ else
     [ -b "$SRC" ] || die "$SRC is neither a folder nor a block device"
     P1=$(lsblk -nlpo NAME,LABEL "$SRC" | awk '$2 == "OPENCORE" {print $1; exit}')
     [ -n "$P1" ] || die "$SRC has no partition labelled OPENCORE: is it a stick made by osxLOQ Setup / make-tahoe-usb.sh?"
-    MP=$(mount_part "$P1")
+    mount_part "$P1"; MP=$MP_OUT
     P2=$(lsblk -nlpo NAME,LABEL "$SRC" | awk '$2 == "TAHOE" {print $1; exit}')
-    [ -z "$P2" ] || TAHOE=$(mount_part "$P2")
+    [ -z "$P2" ] || { mount_part "$P2"; TAHOE=$MP_OUT; }
 fi
 OC=$(ci "$MP/EFI" OC); [ -n "$OC" ] && [ -n "$(ci "$OC" config.plist)" ] || die "no EFI/OC/config.plist on the OPENCORE partition ($MP)"
 
